@@ -1,0 +1,9 @@
+{
+    "device type":"waeev-ifcmu-3f",
+    "controllable":1,
+    "bme":1,
+    "mics":0,
+    "fsp":0,
+    "presence":0,
+    "pm":0
+}

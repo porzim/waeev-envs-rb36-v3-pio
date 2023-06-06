@@ -1,0 +1,63 @@
+Comandi MQTT
+root topic:  waeev/xxxxmac/....
+
+Existing 
+power control: thermostat/write/power (0= off, 1= on)
+Fan speed: thermostat/write/fan (0= auto, 1=high, 2= mid, 3= low)
+Op Mode: thermostat/write/mode (0= cooling, 1= heating, 2= ventilation)
+lock: thermostat/write/lock (0= unlock, 1= lock)
+target: thermostat/write/target (tt.d x10) es: 22.5 = 225
+sleep enable: thermostat/write/sleepen (0=disabled, 1=enabled)
+sleep time: thermostat/write/sleeptime (sleeping time =xxx seconds)
+mqtt broker: thermostat/write/mqttbroker (send new mqtt broker address and port es: 172.21.10.30)
+mqtt username: thermostat/write/mqttusername (send mqtt username)
+mqtt password: thermostat/write/mqttpass (send mqtt password)
+mqtt port: thermostat/write/mqttport (set mqtt port)
+esp32 reset: thermostat/write/reset (1=rebbot esp32)
+requsest OTA: thermostat/write/ota  (ota update)
+data send interval: thermostat/write/datasendinterval (30 - Time in seconds)
+mqtt/lora data send toggle: thermostat/write/mqtt-lora-toggle (0= both, 1= only lora, 2= only mqtt)
+ota mode: thermostat/write/otamanual (0=Auto, 1=manual)
+set OTA server server: thermostat/write/otaurl (URL String)
+
+
+
+
+Lora Commands (pls clarify command syntax, not all are clear)
+
+Existing
+power control: be_p:(0= off, 1= on)
+Fan speed: be_f:(0= auto, 1=high, 2= mid, 3= low)
+Op Mode: be_m:(0= cooling, 1= heating, 2= ventilation)
+lock: be_l:(0= unlock, 1= lock)
+target temp: be_t:(tt.d x10) es: 22.5 = 225
+minutes: be_n:(xx minutes)
+hour: be_h:(xx hour)
+weekday: be_w:(1=monday, 7= sunday)
+valve control: be_v:(0=open, 1= close)
+sleep enable: sleepen:1 (0= disabled, 1 = enabled)
+sleep time: sleeptm:5 (sleep time in seconds )
+mqtt broker: mqttbroker:127.22.4.5 (sets the broker host name)
+mqtt username: mqttusername:XXXXX (sets the broker username)
+mqtt password: mqttpass:XXXX (sets the broker password)
+mqtt port: mqttport:1885
+esp32 reset: reset
+MQTT/LORA Toggle: mqtt-lora-toggle:0 (0= both, 1= only lora, 2= only mqtt)
+Request OTA: otastart
+send data time: datasendinterval:30
+Ota Server: otaurl:https://otas.waeevcontrol.com
+Ota auto/man: otamanual:0 (0=Auto, 1=manual)
+
+
+Additional commands for WIM-BDQ-W24-RB012 project
+I will set the algorithms, you just need to implement the commands management part.
+
+RGB_LED_MODE: (0= off, 2...8= fixed color XX, 9=alarm mode)
+RGB_LED_ALR_MODE: (1=ions, 2=iaq)
+RGB_ION_ALR_LT: (ions alarm logic lower threshold - if lower than xx - percentage value)
+RGB_ION_ALR_UT: (ions alarm logic upper threshold - if higher than xx - percentage value)
+RGB_IAQ_ALR_LT: (iaq alarm logic lower threshold - if lower than xxx - 000-500 range)
+RGB_IAQ_ALR_UT: (iaq alarm logic upper threshold - if higher than xxx - 000-500 range)
+ION_CAL_MODE: (sets ions calculation mode: 0=raw data, 1=average 1, 2=average 2, 3= average 3) 
+
+

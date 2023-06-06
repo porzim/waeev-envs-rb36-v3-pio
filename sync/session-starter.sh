@@ -1,0 +1,4 @@
+ssh-add
+
+bash -i
+

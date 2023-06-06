@@ -1,0 +1,11 @@
+#to create and add a ssh keys authentication
+ssh-keygen [ENTER]
+to enter the distination of the key, [ENTER] to leave the distination as it was
+y [ENTER] to overwite if exist
+ssh-copy-id -i ~/.ssh/id_rsa.pub sayed@d-hybrid.com [ENTER] to add key to the server
+
+#to use the keys
+ssh-add 
+ssh-agent
+
+./sync_now.sh

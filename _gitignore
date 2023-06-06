@@ -1,0 +1,10 @@
+Debug/
+Release/
+*.VC.db
+*.VC.opendb
+*.suo
+*.sln.ecd
+debug/
+release/
+subscribe_topics.odt
+

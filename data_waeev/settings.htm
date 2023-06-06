@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>WAEEV</title>
+<link href="style.css" rel="stylesheet" />
+	
+
+ </head>
+ <body onload="loadValues();">
+<div class="container">
+    <form id="settings" action='/settings' method='POST'>
+      <div class="header">
+       <div>
+         <img id="logo" src="logo.png"></img>
+         <br>
+       </div>
+       <div class="sep"></div>
+       <h3>Control Settings</h3>       
+       <p>You need to fill out this form</p>    
+      </div>
+         
+      <div class="sep"></div>
+      <div class="inputs">
+        <input id="mqtt_hostname" type="textfield" name='mqtt_hostname' value = "" placeholder="MQTT Hostname" autofocus maxlength="50"/>     
+        <input id="username" type="textfield" name='username' value = "" placeholder="username" autofocus maxlength="50"/>
+        <input id="password" type="password" name='password' value = "" placeholder="password" autofocus maxlength="50"/> 
+        <input id='submit' type='submit' name='SUBMIT' value='Submit' />    
+        <a href="/index.html" class="button" >Home</a>          
+      </div>
+    </form>
+</div>
+<script>
+/**
+ *  fill the "/settings" form with  previous set settings
+ *  example for the expected response 
+ *  {"id":"111001","ssid":"your_ssid","sspsk":"your_sspsk","hn":"mqtt1.senate.org.nz", "un":amr, "pass":"thediylife","pub":"topic1",
+ *  sub:"topic2","fw_hn":"http://www.the-diy-life.co","fw_pt":80,"fw_inv":60}
+*/
+function loadValues(){
+  // console.log("Test");
+  loadLogo();
+  var xh = new XMLHttpRequest();
+		xh.onreadystatechange = function(){
+		  if (xh.readyState == 4){
+			  //console.log("readyState");
+			  if(xh.status == 200) {
+			    // console.log("status");
+			    // console.log(xh.responseText);
+          var res = JSON.parse(xh.responseText);
+          console.log(res.toString());         
+          document.getElementById("mqtt_hostname").value=res["hn"];  
+          document.getElementById("username").value=res["un"];
+          document.getElementById("password").value=res["pass"];
+			  }
+			}
+		};
+  xh.open("GET", "/getSettings", true);
+  xh.send(null);
+};
+function loadLogo(){
+  console.log("Logo");
+  var xh = new XMLHttpRequest();
+		xh.onreadystatechange = function(){
+		  if (xh.readyState == 4){			  
+			  if(xh.status == 200) {
+       document.getElementById("logo").src=xh.responseText;
+			  }
+			}
+		};
+  xh.open("GET", "/handlelogo", true);
+  xh.send(null);
+};
+</script>
+ </body>
+</html>

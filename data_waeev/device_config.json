@@ -1,0 +1,9 @@
+{
+    "device type":"waeev esp dev",
+    "controllable":1,
+    "bme":1,
+    "mics":1,
+    "fsp":1,
+    "presence":1,
+    "pm":1
+}

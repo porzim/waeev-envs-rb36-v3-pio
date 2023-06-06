@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>ControlSettings</title>
+<link href="style.css" rel="stylesheet" />
+	
+
+</head>
+<body onload="loadLogo();">
+  <div class="container">
+    <div id= "settings">
+      <div class="header">
+       <div>
+         <img id="logo" src="logo.png"></img>
+         <br>
+       </div>              
+      <div class="sep"></div>
+      <p id = "data" class="inputs"> 
+        Configurations are set successfully
+      </p>
+      <a href="/index.html" class="button" >Home</a>     
+    </div>
+  </div>
+<script>
+function loadLogo(){
+  console.log("Logo");
+  var xh = new XMLHttpRequest();
+		xh.onreadystatechange = function(){
+		  if (xh.readyState == 4){			  
+			  if(xh.status == 200) {
+       document.getElementById("logo").src=xh.responseText;
+			  }
+			}
+		};
+  xh.open("GET", "/handlelogo", true);
+  xh.send(null);
+};
+</script>
+ </body>
+</html>

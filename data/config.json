@@ -1,0 +1,13 @@
+{
+     "mqtt_hostname":"mqtt.waeevcontrol.com",
+     "mqtt_port":1883,
+     "use_wifi":1,
+     "username":"",
+     "password":"",
+	"baud_rate":9600,
+	"parity":2,
+	"slave_id":10,
+     "devEui":"0000000000000002",
+     "appEui":"0000000000000001",
+     "appKey":"00000000000000000000000000000001"
+}
