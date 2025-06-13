@@ -37,7 +37,7 @@ extern int receved_fan_speed;
 
 extern void sendModbusError(uint8_t);
 extern void updateDeepSleepMode(uint8_t);
-extern void updateDeepSleepTime(uint8_t);
+extern void updateDeepSleepTime(uint16_t);
 extern void updateMqttBroker(char *);
 extern void updateMqttPort(uint32_t);
 extern void updateMqttUsername(char *);
@@ -46,13 +46,19 @@ extern void updateDataSendInt(uint16_t);
 extern void updateMqttLoraToggle(uint8_t);
 extern void updateOtaManual(uint8_t);
 extern void updateOtaUrl(char *);
+extern void updateTempOffset(float);
+extern void updateHumdOffset(int8_t);
 
 extern uint16_t dataSendInterval;
 extern uint8_t mqttLoraToggle;
 extern uint8_t otaManual;
 extern uint8_t deepSleepEnb;
-extern uint8_t deepSleepTime; // 5 seconds
-extern char otaUrl[35];
+extern uint16_t deepSleepTime; // 5 seconds
+extern char otaUrl[50];
+extern uint8_t espResetCmd;
+extern uint8_t otaUpdateCmd;
+extern float bme_temp_offset;
+extern int8_t bme_humd_offset;
 
 void startup()
 {
@@ -145,7 +151,7 @@ void baseline_sub(char *sub_str)
   WiFi.macAddress(MAC_array);
   memset(topic, 0, 60);
   sprintf(topic, "waeev/%02x%02x%02x%02x%02x%02x/%s", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5], sub_str);
-  mqttclient.subscribe(topic);
+  mqttclient.subscribe(topic, 1);
 }
 
 void heartbeat_sub(void)
@@ -167,7 +173,7 @@ void MQTT_Periodic_status(void)
   if (mqttclient.connected())
   {
     char status_json[500];
-    char status_json_1[500];
+    
     uint32_t uptime = (uint32_t)(millis() / 1000.0);
     char ssid[20], ap_mac[20];
     unsigned char *bssid;
@@ -175,15 +181,21 @@ void MQTT_Periodic_status(void)
     bssid = WiFi.BSSID();
     snprintf(ap_mac, 20, "%02X:%02X:%02X:%02X:%02X:%02X", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
     memset(status_json, 0, 500);
-    memset(status_json_1, 0, 500);
+    
     snprintf(status_json, 500, "{\"uptime\":%d,\"AP name\":\"%s\",\"AP MAC\":\"%s\",\"RSSI\":\"%d dbm\",\"Local IP\":\"%s\",\"MQTT Broker\":\"%s:%d\",\"OTA Server\":\"%s\"}", uptime, ssid, ap_mac, WiFi.RSSI(), WiFi.localIP().toString().c_str(), system_settings.mqtt_hostname, system_settings.mqtt_port, otaUrl);
-    snprintf(status_json_1, 500, "{\"OTA manual\":\"%d\",\"Data Send Int\":\"%d\",\"MqttLora toggle\":\"%d\",\"Sleep Enable\":\"%d\",\"Sleep Time\":\"%d\",\"Battery\":\"%.2f\"}", otaManual, dataSendInterval, mqttLoraToggle, deepSleepEnb, deepSleepTime, readBatPercentage());
+    
 
     // mqttclient.publish(system_settings.status_topic, status_json);
     Serial.println(status_json);
     mqttclient.publish(sub_topic, status_json);
-    Serial.println(status_json_1);
-    mqttclient.publish(sub_topic_1, status_json_1);
+  memset(status_json, 0, 500);
+#ifdef battery_op
+    snprintf(status_json, 500, "{\"OTA manual\":\"%d\",\"Data Send Int\":\"%d\",\"MqttLora toggle\":\"%d\",\"Sleep Enable\":\"%d\",\"Sleep Time\":\"%d\",\"Battery\":\"%.2f\",\"Temperature Offset\":\"%.1f\",\"Humidity Offset\":\"%d\"}", otaManual, dataSendInterval, mqttLoraToggle, deepSleepEnb, deepSleepTime, battery_voltage, bme_temp_offset, bme_humd_offset);
+#else
+    snprintf(status_json, 500, "{\"OTA manual\":\"%d\",\"Data Send Int\":\"%d\",\"MqttLora toggle\":\"%d\",\"Sleep Enable\":\"%d\",\"Sleep Time\":\"%d\",\"Temperature Offset\":\"%.1f\",\"Humidity Offset\":\"%d\"}", otaManual, dataSendInterval, mqttLoraToggle, deepSleepEnb, deepSleepTime, bme_temp_offset, bme_humd_offset);
+#endif
+  Serial.println(status_json);
+    mqttclient.publish(sub_topic_1, status_json);    
   }
   else
   {
@@ -204,8 +216,12 @@ void MQTT_init()
   DEBUG_PRINT("hostname len: ");
   DEBUG_PRINTLNDEC(hostname_len);
 #endif
+Serial.print("Connecting to Mqtt broker: ");
+  Serial.print(String(system_settings.mqtt_hostname));
+  Serial.println(String(system_settings.mqtt_port));
   mqttclient.setServer(system_settings.mqtt_hostname, system_settings.mqtt_port);
-
+  Serial.print("Broker connected status: ");
+  Serial.println(mqttclient.connected());                    
   mqttclient.setCallback(callback);
 }
 
@@ -289,6 +305,7 @@ void callback(char *topic, byte *payload, unsigned int length)
     memset(topicRoot_waeev, 0, 60);
     sprintf(topicRoot_waeev, "waeev/%02x%02x%02x%02x%02x%02x/%s", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5], beca_topic);
     uint8_t result;
+  uint8_t validCndRcvd = 0;
     // Update the power register
     if (mytopic == (String)topicRoot_waeev + "write/power")
     {
@@ -381,68 +398,98 @@ void callback(char *topic, byte *payload, unsigned int length)
         Serial.println("Sleep Disable");
         updateDeepSleepMode(0);
       }
+      MQTT_Periodic_status();
+      espResetCmd = 1;
     }
 
     if (mytopic == (String)topicRoot_waeev + "write/sleeptime")
     {
       updateDeepSleepTime(setValue);
       Serial.println("Sleep Time:" + String(setValue));
+    validCndRcvd = 1;
     }
 
     if (mytopic == (String)topicRoot_waeev + "write/mqttbroker")
     {
       updateMqttBroker(sub_msg);
       Serial.println("MQTT Broker:" + String(sub_msg));
+    validCndRcvd = 1;
+      reconnect();
     }
     if (mytopic == (String)topicRoot_waeev + "write/mqttusername")
     {
       updateMqttUsername(sub_msg);
       Serial.println("MQTT Username:" + String(sub_msg));
+    validCndRcvd = 1;
+      reconnect();
     }
     if (mytopic == (String)topicRoot_waeev + "write/mqttpass")
     {
       updateMqttPass(sub_msg);
       Serial.println("MQTT Password:" + String(sub_msg));
+    validCndRcvd = 1;
+      reconnect();
     }
     if (mytopic == (String)topicRoot_waeev + "write/mqttport")
     {
       updateMqttPort(setValue);
       Serial.println("MQTT Port:" + String(sub_msg));
+    validCndRcvd = 1;
+      reconnect();
     }
     if (mytopic == (String)topicRoot_waeev + "write/reset")
     {
-      Serial.println("Restarting ESP32");
-      delay(2000);
-      ESP.restart();
+      espResetCmd = 1;      
     }
     if (mytopic == (String)topicRoot_waeev + "write/ota")
     {
       Serial.println("OTA Command received");
-      if (initClientForFwUpdate())
-      {
-        firmware_update();
-      }
+      otaUpdateCmd = 1;
     }
     if (mytopic == (String)topicRoot_waeev + "write/datasendinterval")
     {
       updateDataSendInt(setValue);
       Serial.println("Data Send Interval:" + String(setValue));
+    validCndRcvd = 1;   
     }
     if (mytopic == (String)topicRoot_waeev + "write/mqtt-lora-toggle")
     {
       updateMqttLoraToggle(setValue);
       Serial.println("MQTT/LORA Toggle:" + String(setValue));
+    validCndRcvd = 1;            
     }
     if (mytopic == (String)topicRoot_waeev + "write/otamanual")
     {
       updateOtaManual(setValue);
       Serial.println("OTA Manual:" + String(setValue));
+    validCndRcvd = 1;
     }
     if (mytopic == (String)topicRoot_waeev + "write/otaurl")
     {
       updateOtaUrl(sub_msg);
       Serial.println("OTA URL:" + String(sub_msg));
+      validCndRcvd = 1;
     }
+    if (mytopic == (String)topicRoot_waeev + "write/toffset")
+    {
+      float tmp = atof(sub_msg);
+      updateTempOffset(tmp);
+      Serial.println("Temp Offset:" + String(tmp));
+      validCndRcvd = 1;
+    }
+    if (mytopic == (String)topicRoot_waeev + "write/hoffset")
+    {
+      int8_t tmp = atoi(sub_msg);
+      updateHumdOffset(tmp);
+      Serial.println("Humidity Offset:" + String(tmp));
+      validCndRcvd = 1;
+    }
+  
+    if(validCndRcvd)
+    {
+      MQTT_Periodic_status();
+    }
+   
   }
 }
 
@@ -492,7 +539,7 @@ void reconnect()
 
     if (strcmp(system_settings.username, "") && strcmp(system_settings.password, ""))
     {
-      if (strlen(system_settings.mqtt_hostname) && strlen(system_settings.mqtt_hostname) < MQTT_HOSTNAME_LENGTH && mqttclient.connect(clientId.c_str(), system_settings.username, system_settings.password))
+      if (strlen(system_settings.mqtt_hostname) && strlen(system_settings.mqtt_hostname) < MQTT_HOSTNAME_LENGTH && mqttclient.connect(clientId.c_str(), system_settings.username, system_settings.password,0,0,0,0,0))
       {
         g_mqtt_connection_status = CONNECTED;
       }
@@ -500,7 +547,8 @@ void reconnect()
     else
     { // Attempt to connect -without- username and password
       // DEBUG_PRINTLN("no user name or password");
-      if (strlen(system_settings.mqtt_hostname) && strlen(system_settings.mqtt_hostname) < MQTT_HOSTNAME_LENGTH && mqttclient.connect(clientId.c_str()))
+    if (mqttclient.connect(clientId.c_str(),NULL,NULL,0,0,0,0,0))                            
+      //if (strlen(system_settings.mqtt_hostname) && strlen(system_settings.mqtt_hostname) < MQTT_HOSTNAME_LENGTH && mqttclient.connect(clientId.c_str()))
       {
         g_mqtt_connection_status = CONNECTED;
       }
@@ -518,7 +566,7 @@ void reconnect()
       memset(topicRoot_waeev, 0, 60);
       sprintf(topicRoot_waeev, "waeev/%02x%02x%02x%02x%02x%02x/%s", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5], beca_topic);
       sprintf(topic, "%swrite/#", topicRoot_waeev);
-      mqttclient.subscribe(topic);
+      mqttclient.subscribe(topic,1);
       // ... and resubscribe if  system_settings.sub_topic is empty it disconnect so fill it
 //      if (system_settings.sub_topic != "")
 //      {

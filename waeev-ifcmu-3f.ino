@@ -14,7 +14,7 @@
 #include <NeoPixelBus.h>
 // #include "ArduinoJson.h"
 //  wifi manager includes
-#include <DNSServer.h>
+// #include <DNSServer.h>
 #include "WiFiManager.h"
 #include "main.h"
 #include "MQTT.h"
@@ -25,7 +25,6 @@
 #include "wifi_manager_parameters.h"
 #include "tsl2561.h"
 #include "heltec.h"
-#include <EEPROM.h>
 
 #ifdef arduino_ota
 #include <ESPmDNS.h>
@@ -58,8 +57,8 @@ struct devices device_config =
 
 #ifdef bosch_BME680
 #include "bsec.h"
-#ifdef wall_sleep
-// if(device_config.device_type == wall_sleep){
+// #ifdef wall_sleep
+//  if(device_config.device_type == wall_sleep){
 const uint8_t bsec_config_iaq[] = {
 // #include "config/generic_33v_300s_4d/bsec_iaq.txt"
 #include "config/generic_18v_3s_4d/bsec_iaq.txt"
@@ -70,7 +69,7 @@ extern RTC_DATA_ATTR uint8_t sensor_state[BSEC_MAX_STATE_BLOB_SIZE];
 extern RTC_DATA_ATTR int64_t sensor_state_time;
 extern Bsec iaqSensor;
 //}
-#endif
+// #endif
 #endif
 
 #ifdef fan_drive
@@ -154,6 +153,8 @@ float targetTemp, roomTemp;
 bool modbus_add_success;
 bool modbus_add_success_rtu;
 unsigned long modbus_timer = 0;
+float bme_temp_offset = 3.0;
+int8_t bme_humd_offset = 10;
 
 extern WiFiClient espClient;
 extern PubSubClient mqttclient;
@@ -241,25 +242,16 @@ uint16_t dataSendInterval = 30;
 uint32_t dataSendMs = dataSendInterval * 1000;
 uint8_t mqttLoraToggle = 0;
 uint8_t otaManual = 0;
-char otaUrl[35] = {0};
+char otaUrl[50] = {0};
 // static int wifi_connect_retry;
 
 uint8_t deepSleepEnb = 0;
-uint8_t deepSleepTime = 5; // 5 seconds
-uint addr_deepSleepEn = 500;
-uint addr_deepSleepTime = 502;
-uint addr_loraPcktSleepCnt = 504;
-uint addr_validity = 506;
-uint addr_mqttBroker = 513;
-uint addr_mqttUsername = 564;
-uint addr_mqttPass = 615;
-uint addr_mqttPort = 667;
-uint addr_dataSendInt = 669;
-uint addr_mqttLoraToggle = 671;
-uint addr_otaManual = 673;
-uint addr_otaUrl = 675;
+uint16_t deepSleepTime = 5; // 5 seconds
 
 extern bool loraConnected;
+uint8_t espResetCmd = 0;
+uint8_t otaUpdateCmd = 0;
+uint32_t uptime = 0;
 
 #ifdef fan_drive
 int receved_fan_speed = 0;
@@ -289,7 +281,7 @@ HslColor hslBlack(black);
 
 void loop_without_wifi(void);
 void updateDeepSleepMode(uint8_t mode);
-void updateDeepSleepTime(uint8_t sleepTime);
+void updateDeepSleepTime(uint16_t sleepTime);
 void updateMqttBroker(char *);
 void updateMqttPort(uint32_t);
 void updateMqttUsername(char *);
@@ -298,6 +290,8 @@ void updateDataSendInt(uint16_t);
 void updateMqttLoraToggle(uint8_t);
 void updateOtaManual(uint8_t);
 void updateOtaUrl(char *);
+void updateTempOffset(float);
+void updateHumdOffset(int8_t);
 
 /*
    initalise the server pages requests
@@ -594,9 +588,9 @@ void sendBecaDataMqtt(void)
 void send_sensors_readings_mqtt()
 {
 #ifndef wall_sleep
-  char Accelerometer[50];
-  char PIR_value[10];
-  char IONA_value[10];
+  char Accelerometer[50] = {0};
+  char PIR_value[10] = {0};
+  char IONA_value[10] = {0};
 /*
   Serial.println("send mqtt");
   // sprintf(Accelerometer, "\"X: %.2f Y: %.2f Z: %.2f\"", sensors_reading.acc_x, sensors_reading.acc_y, sensors_reading.acc_z);
@@ -1126,72 +1120,6 @@ void setup()
 
 #ifndef wall_sleep
   initSPIFFS();
-
-  // EEPROM.put(addr_validity, 0);
-  // EEPROM.commit();
-
-  uint8_t val = 0;
-  EEPROM.get(addr_validity, val);
-  EEPROM.get(addr_mqttPort, system_settings.mqtt_port);
-  if (val == 5 && system_settings.mqtt_port < 65535)
-  {
-    memset(system_settings.mqtt_hostname, '\0', sizeof(system_settings.mqtt_hostname));
-    memset(system_settings.username, '\0', sizeof(system_settings.username));
-    memset(system_settings.password, '\0', sizeof(system_settings.password));
-    EEPROM.get(addr_mqttBroker, system_settings.mqtt_hostname);
-    EEPROM.get(addr_mqttUsername, system_settings.username);
-    EEPROM.get(addr_mqttPass, system_settings.password);
-    EEPROM.get(addr_mqttPort, system_settings.mqtt_port);
-    EEPROM.get(addr_deepSleepEn, deepSleepEnb);
-    EEPROM.get(addr_deepSleepTime, deepSleepTime);
-    EEPROM.get(addr_loraPcktSleepCnt, loraPcktSleepCnt);
-    EEPROM.get(addr_dataSendInt, dataSendInterval);
-    EEPROM.get(addr_mqttLoraToggle, mqttLoraToggle);
-    EEPROM.get(addr_otaManual, otaManual);
-    EEPROM.get(addr_otaUrl, otaUrl);
-    Serial.println(EEPROM.get(addr_mqttPort, system_settings.mqtt_port));
-    Serial.println(String(system_settings.mqtt_hostname) + ',' + String(system_settings.mqtt_port) + ',' + String(system_settings.username) + ',' + String(system_settings.password));
-  }
-  else
-  {
-    memset(system_settings.mqtt_hostname, '\0', sizeof(system_settings.mqtt_hostname));
-    memset(system_settings.username, '\0', sizeof(system_settings.username));
-    memset(system_settings.password, '\0', sizeof(system_settings.password));
-    strcpy(system_settings.mqtt_hostname, MQTT_BROKER);
-    strcpy(system_settings.username, MQTT_USERNAME);
-    strcpy(system_settings.password, MQTT_PASS);
-    system_settings.mqtt_port = MQTT_PORT;
-    EEPROM.put(addr_mqttBroker, system_settings.mqtt_hostname);
-    EEPROM.put(addr_mqttUsername, system_settings.username);
-    EEPROM.put(addr_mqttPass, system_settings.password);
-    EEPROM.put(addr_mqttPort, system_settings.mqtt_port);
-    deepSleepEnb = 0;
-    deepSleepTime = 5;
-    loraPcktSleepCnt = 0;
-    dataSendInterval = 30;
-    mqttLoraToggle = 0;
-    otaManual = 0;
-    strcpy(otaUrl, "https://otas.waeevcontrol.com");
-
-    EEPROM.put(addr_deepSleepEn, deepSleepEnb);
-    EEPROM.put(addr_deepSleepTime, deepSleepTime);
-    EEPROM.put(addr_loraPcktSleepCnt, loraPcktSleepCnt);
-    EEPROM.put(addr_dataSendInt, dataSendInterval);
-    EEPROM.put(addr_mqttLoraToggle, mqttLoraToggle);
-    EEPROM.put(addr_otaManual, otaManual);
-    EEPROM.put(addr_otaUrl, otaUrl);
-    EEPROM.put(addr_validity, 5);
-    EEPROM.commit();
-    Serial.println("Not Valid MQTT Para from EEPROM");
-  }
-
-  Serial.print("SleepEnb:" + String(deepSleepEnb));
-  Serial.print(",SleepTime:" + String(deepSleepTime));
-  Serial.println(",SleepCnt:" + String(loraPcktSleepCnt));
-  Serial.println("Data Send Int:" + String(dataSendInterval));
-  Serial.println("MTT/LORA Toggle:" + String(mqttLoraToggle));
-  Serial.println("OTA Manual:" + String(otaManual));
-  Serial.println("OTA URL:" + String(otaUrl));
 #endif
 
 #ifdef wall_sleep
@@ -1235,13 +1163,20 @@ void setup()
 
   WiFiManagerSetup();
 
-#ifdef wall_sleep
+  if (!deepSleepEnb)
+  {
+    watchdog_init();
+  }
+
+// #ifdef wall_sleep
+#ifdef bosch_BME680
   iaqSensor.setConfig(bsec_config_iaq);
   if (!checkIaqSensorStatus())
   {
-    return;
+    Serial.println("BME-680 Init Error");
+    // return;
   }
-#else
+#endif
 
 #ifdef fan_drive
   // DEBUG_PRINTLN("---------- Start Modbus Local Loop ----------");
@@ -1269,7 +1204,12 @@ void setup()
   init_modbusrtu();
 #endif
 
-#endif // wall_sleep
+  if (!deepSleepEnb)
+  {
+    watchdog_reset();
+  }
+
+  // #endif // wall_sleep
 
 #ifdef wall_sleep
   // if(device_config.device_type == wall_sleep){
@@ -1286,14 +1226,6 @@ void setup()
     // #endif
     if (system_settings.use_wifi)
     {
-      /*memset(system_settings.mqtt_hostname, '\0', sizeof(system_settings.mqtt_hostname));
-      memset(system_settings.username, '\0', sizeof(system_settings.username));
-      memset(system_settings.password, '\0', sizeof(system_settings.password));
-      strcpy(system_settings.mqtt_hostname, MQTT_BROKER);
-      strcpy(system_settings.username, MQTT_USERNAME);
-      strcpy(system_settings.password, MQTT_PASS);
-      system_settings.mqtt_port = MQTT_PORT;*/
-
       if (mqttLoraToggle == 0 || mqttLoraToggle == 2)
       {
         Serial.print("MQTT Para:" + String(system_settings.mqtt_hostname) + ":" + String(system_settings.mqtt_port) + "," + String(system_settings.username) + "," + String(system_settings.password));
@@ -1310,7 +1242,6 @@ void setup()
   }
   //}
 #endif
-  //  watchdog_init();
 
 #ifdef wall_sleep
   // if(device_config.device_type == wall_sleep){
@@ -1321,6 +1252,12 @@ void setup()
       fw_update_periodic_handler();
     }
   }
+
+  if (!deepSleepEnb)
+  {
+    watchdog_reset();
+  }
+
   iaqSensor.run(GetTimestamp());
   if (send_data)
   {
@@ -1350,6 +1287,10 @@ void setup()
   iaqSensor.getState(sensor_state);
   checkIaqSensorStatus();
   uint64_t time_us = ((iaqSensor.nextCall - GetTimestamp()) * 1000) - esp_timer_get_time();
+  if (!deepSleepEnb)
+  {
+    watchdog_reset();
+  }
 //}
 #endif // wall_sleep
 
@@ -1386,11 +1327,11 @@ void setup()
   sprintf(appeui_mac, "0000%02x%02x%02x%02x%02x%02x", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5]);
   sprintf(appkey_mac, "00000000000000000000%02x%02x%02x%02x%02x%02x", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5]);
 
-  Serial.println("deveui is:");
+  Serial.print("deveui is:");
   Serial.println(deveui_mac);
-  Serial.println("appeui is:");
+  Serial.print("appeui is:");
   Serial.println(appeui_mac);
-  Serial.println("appkey is:");
+  Serial.print("appkey is:");
   Serial.println(appkey_mac);
 
   strcpy(system_settings.devEui, deveui_mac);
@@ -1399,7 +1340,19 @@ void setup()
 
   if (mqttLoraToggle == 0 || mqttLoraToggle == 1)
   {
+    if (!deepSleepEnb)
+    {
+      watchdog_long_process_notify(1);
+    }
     lora_init();
+    if (!deepSleepEnb)
+    {
+      watchdog_long_process_notify(0);
+    }
+    if (!deepSleepEnb)
+    {
+      watchdog_reset();
+    }
   }
 #endif
 #endif // beelan lora
@@ -1520,14 +1473,24 @@ void setup()
             sendLoraPacket(0);
             sendLoraPacket(2);
             loraPcktSleepCnt++;
-            if (loraPcktSleepCnt > 3)
+            if (loraPcktSleepCnt > 5)
+            {
+              sendLoraPacket(6);
+              loraPcktSleepCnt = 0;
+            }
+            else if (loraPcktSleepCnt > 4)
+            {
+              sendLoraPacket(4);
+              sendLoraPacket(5);
+            }
+            else if (loraPcktSleepCnt > 3)
             {
               sendLoraPacket(1);
               sendLoraPacket(3);
-              loraPcktSleepCnt = 0;
             }
-            EEPROM.put(addr_loraPcktSleepCnt, loraPcktSleepCnt);
-            EEPROM.commit();
+            // EEPROM.put(addr_loraPcktSleepCnt, loraPcktSleepCnt);
+            // EEPROM.commit();
+            writeFSParameters();
           }
 #endif
 #endif // beelan lora
@@ -1542,7 +1505,31 @@ void setup()
               lora_handle();
           }
 
+          if (espResetCmd)
+          {
+            Serial.println("Restarting ESP32");
+            delay(2000);
+            ESP.restart();
+          }
+
+          if (otaUpdateCmd)
+          {
+            Serial.println("Performing OTA Cmd");
+            otaUpdateCmd = 0;
+            if (initClientForFwUpdate())
+            {
+              firmware_update();
+            }
+          }
+          Serial.println("Prepare for deep sleep");
           Heltec.VextOFF();
+          Serial.println("Set Vext OFF");
+          digitalWrite(4, LOW); // switch off sensors 5V power
+          Serial.println("Set Vext_5 OFF");
+          LoRa.end();
+          Serial.println("Set Lora end");
+          LoRa.sleep();
+          Serial.println("Set Lora Sleep");
           delay(500);
 
           // Start Deep Sleep
@@ -1554,14 +1541,18 @@ void setup()
 
 void loop()
 {
-      // loop frequency id driven by
-      /*Serial.println("Line 1092 ------------ starting AP mode....:");
-      Serial.println("OnDemand Pin value:  ");
-      Serial.print(digitalRead(onDemandPin));*/
+        // loop frequency id driven by
+        /*Serial.println("Line 1092 ------------ starting AP mode....:");
+        Serial.println("OnDemand Pin value:  ");
+        Serial.print(digitalRead(onDemandPin));*/
 
-      /*DEBUG_PRINTLN("---------- line 1105 Start Main Loop ----------");
-      Serial.println("OnDemand Pin value:  ");
-      Serial.print(digitalRead(onDemandPin));*/
+        /*DEBUG_PRINTLN("---------- line 1105 Start Main Loop ----------");
+        Serial.println("OnDemand Pin value:  ");
+        Serial.print(digitalRead(onDemandPin));*/
+        if (!deepSleepEnb)
+        {
+          watchdog_reset();
+        }
 
 #ifdef arduino_ota
         if (!otaManual)
@@ -1580,6 +1571,23 @@ void loop()
           Serial.print("reset_flag is true");
           delay(2000);
           ESP.restart();
+        }
+
+        if (espResetCmd)
+        {
+          Serial.println("Restarting ESP32");
+          delay(2000);
+          ESP.restart();
+        }
+
+        if (otaUpdateCmd)
+        {
+          Serial.println("Performing OTA Cmd");
+          otaUpdateCmd = 0;
+          if (initClientForFwUpdate())
+          {
+            firmware_update();
+          }
         }
 
 #ifndef wall_sleep
@@ -1692,7 +1700,7 @@ void loop()
 
         if (system_settings.use_wifi)
         {
-          if (WiFi.status() == WL_CONNECTED)
+          if (WiFi.status() == WL_CONNECTED && mqttclient.connected())
           {
             // Serial.println("M-Loop");
             mqttclient.loop();
@@ -1738,7 +1746,7 @@ void loop_without_wifi(void)
 #endif
 
         /* loop to read the active sensors set every 1000 msec*/
-        if (millis() - sensors_time > 10000)
+        if (millis() - sensors_time > 10000 || deepSleepEnb)
         {
           readSensors();
           sensors_time = millis();
@@ -1780,27 +1788,27 @@ void loop_without_wifi(void)
 void updateDeepSleepMode(uint8_t sleepMode)
 {
         deepSleepEnb = sleepMode;
-        EEPROM.put(addr_deepSleepEn, sleepMode);
-        EEPROM.commit();
-        Serial.println("Restarting ESP32");
-        delay(2000);
-        ESP.restart();
+        // EEPROM.put(addr_deepSleepEn, sleepMode);
+        // EEPROM.commit();
+        writeFSParameters();
 }
 
-void updateDeepSleepTime(uint8_t sleepTime)
+void updateDeepSleepTime(uint16_t sleepTime)
 {
         deepSleepTime = sleepTime;
-        EEPROM.put(addr_deepSleepTime, deepSleepTime);
-        EEPROM.commit();
+        // EEPROM.put(addr_deepSleepTime, deepSleepTime);
+        // EEPROM.commit();
+        writeFSParameters(); 
 }
 
 void updateMqttBroker(char *str)
 {
         memset(system_settings.mqtt_hostname, '\0', sizeof(system_settings.mqtt_hostname));
         strcpy(system_settings.mqtt_hostname, str);
-        EEPROM.put(addr_validity, 5);
-        EEPROM.put(addr_mqttBroker, system_settings.mqtt_hostname);
-        EEPROM.commit();
+        // EEPROM.put(addr_validity, 5);
+        // EEPROM.put(addr_mqttBroker, system_settings.mqtt_hostname);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("MQTT Hostname Updated");
         mqttclient.disconnect();
 }
@@ -1809,9 +1817,10 @@ void updateMqttUsername(char *str)
 {
         memset(system_settings.username, '\0', sizeof(system_settings.username));
         strcpy(system_settings.username, str);
-        EEPROM.put(addr_validity, 5);
-        EEPROM.put(addr_mqttUsername, system_settings.username);
-        EEPROM.commit();
+        // EEPROM.put(addr_validity, 5);
+        // EEPROM.put(addr_mqttUsername, system_settings.username);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("MQTT Username Updated");
         mqttclient.disconnect();
 }
@@ -1820,9 +1829,10 @@ void updateMqttPass(char *str)
 {
         memset(system_settings.password, '\0', sizeof(system_settings.password));
         strcpy(system_settings.password, str);
-        EEPROM.put(addr_validity, 5);
-        EEPROM.put(addr_mqttPass, system_settings.password);
-        EEPROM.commit();
+        // EEPROM.put(addr_validity, 5);
+        // EEPROM.put(addr_mqttPass, system_settings.password);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("MQTT Password Updated");
         mqttclient.disconnect();
 }
@@ -1830,9 +1840,10 @@ void updateMqttPass(char *str)
 void updateMqttPort(uint32_t port)
 {
         system_settings.mqtt_port = port;
-        EEPROM.put(addr_validity, 5);
-        EEPROM.put(addr_mqttPort, system_settings.mqtt_port);
-        EEPROM.commit();
+        // EEPROM.put(addr_validity, 5);
+        // EEPROM.put(addr_mqttPort, system_settings.mqtt_port);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("MQTT Port Updated");
         mqttclient.disconnect();
 }
@@ -1841,32 +1852,50 @@ void updateDataSendInt(uint16_t interval)
 {
         dataSendInterval = interval;
         dataSendMs = dataSendInterval * 1000;
-        EEPROM.put(addr_dataSendInt, dataSendInterval);
-        EEPROM.commit();
+        // EEPROM.put(addr_dataSendInt, dataSendInterval);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("Data Send Interval Updated");  
 }
 
 void updateMqttLoraToggle(uint8_t toggle)
 {
         mqttLoraToggle = toggle;
-        EEPROM.put(addr_mqttLoraToggle, mqttLoraToggle);
-        EEPROM.commit();
+        // EEPROM.put(addr_mqttLoraToggle, mqttLoraToggle);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("MQTT/LORA Toggle Updated");
 }
 void updateOtaManual(uint8_t manual)
 {
         otaManual = manual;
-        EEPROM.put(addr_otaManual, otaManual);
-        EEPROM.commit();
+        // EEPROM.put(addr_otaManual, otaManual);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("OTA Manual Updated");
 }
 void updateOtaUrl(char *url)
 {
         memset(otaUrl, '\0', sizeof(otaUrl));
         strcpy(otaUrl, url);
-        EEPROM.put(addr_otaUrl, otaUrl);
-        EEPROM.commit();
+        // EEPROM.put(addr_otaUrl, otaUrl);
+        // EEPROM.commit();
+        writeFSParameters();
         Serial.println("OTA URL Updated");
+}
+
+void updateTempOffset(float offsetVal)
+{
+        bme_temp_offset = offsetVal;
+        writeFSParameters();
+        Serial.println("Temp offset Updated");
+}
+
+void updateHumdOffset(int8_t offsetVal)
+{
+        bme_humd_offset = offsetVal;
+        writeFSParameters();
+        Serial.println("Humidity offset Updated");
 }
 
 void readSensors(void)

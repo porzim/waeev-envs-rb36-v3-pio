@@ -295,6 +295,12 @@ void WiFiManagerSetup()
 void setup_wifi()
 {
   delay(10);
+  uint8_t MAC_array[6] = {0};
+  char hostname[30] = {0};
+
+  WiFi.macAddress(MAC_array);
+  sprintf(hostname, "waeev-ifcmu-3f-%02x%02x", MAC_array[4], MAC_array[5]);
+  Serial.println("Hostname: " + String(hostname));
 /* We start by connecting to a WiFi network */
 #ifndef wall_sleep
   Serial.println();
@@ -303,10 +309,14 @@ void setup_wifi()
 
 #ifdef waeev_ifcmu_3f
   WiFi.setAutoConnect(true);
+  WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
+  WiFi.setHostname(hostname);
   WiFi.begin("hs-krn-gwl", "raspberry"); // fill in "Your WiFi SSID","Your Password"
   delay(100);
 #endif
 #ifndef waeev_ifcmu_3f
+  WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
+  WiFi.setHostname(hostname);
   WiFi.begin();
   //  //WiFi.begin("saleh","SalehAmrMenna 321#Mo");
   //  //WiFi.begin("realme 3 Pro", "5cea72d3ffcd");

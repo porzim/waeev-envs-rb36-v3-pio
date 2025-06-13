@@ -43,6 +43,15 @@
 
 const char device_config_file[] = "/device_config.json";
 extern struct settings system_settings;
+extern uint8_t deepSleepEnb;
+extern uint16_t deepSleepTime;
+extern uint8_t loraPcktSleepCnt;
+extern uint16_t dataSendInterval;
+extern uint8_t mqttLoraToggle;
+extern uint8_t otaManual;
+extern char otaUrl[50];
+extern float bme_temp_offset;
+extern int8_t bme_humd_offset;
 
 uint addr = 109;
 uint addr_dt_e = 1; // MQTT_HOSTNAME_LENGTH + MQTT_USERNAME_LENGTH + MQTT_PASSWORD_LENGTH + MQTT_SUB_TOPIC_LENGTH + MQTT_STATUS_TOPIC_LENGTH + ON_MESSAGE_LENGTH + OFF_MESSAGE_LENGTH + MQTT_PWM_MAX_LENGTH + 2;
@@ -61,7 +70,7 @@ extern struct devices device_config;
 */
 void writeFSParameters(void)
 {
-  struct settings temp = {0};
+  //struct settings temp = {0};
 
   // save the custom parameters to FS
   // if (shouldSaveConfig) {
@@ -72,13 +81,35 @@ void writeFSParameters(void)
   // start eeprom, and get the data from it in settings struct
   //   EEPROM.begin(512);
 
-  EEPROM.get(addr, temp);
+  //EEPROM.get(addr, temp);
 
+/*  
   if (temp.write_flag == 123)
   { // if 123 take values from eprom
     memcpy(&system_settings, &temp, sizeof(struct settings));
 
   } // else take values from default
+  */
+  File configFile = SPIFFS.open("/config.json", "w");
+  if (!configFile)
+  {
+    Serial.println("failed to open config file for writing");
+    memset(system_settings.mqtt_hostname, '\0', sizeof(system_settings.mqtt_hostname));
+    memset(system_settings.username, '\0', sizeof(system_settings.username));
+    memset(system_settings.password, '\0', sizeof(system_settings.password));    
+    strcpy(system_settings.mqtt_hostname, MQTT_BROKER);
+    strcpy(system_settings.username, MQTT_USERNAME);
+    strcpy(system_settings.password, MQTT_PASS);    
+    
+    system_settings.mqtt_port = MQTT_PORT;
+    deepSleepEnb = 1;
+    deepSleepTime = 120;
+    loraPcktSleepCnt = 0;
+    dataSendInterval = 30;
+    mqttLoraToggle = 0;
+    otaManual = 0;    
+    strcpy(otaUrl, "https://otas.waeevcontrol.com");
+  }
   json["mqtt_hostname"] = system_settings.mqtt_hostname;
   json["mqtt_port"] = system_settings.mqtt_port;
   json["username"] = system_settings.username;
@@ -107,33 +138,20 @@ void writeFSParameters(void)
   Serial.println(system_settings.slave_id);
   //}
 #endif
-
-  File configFile = SPIFFS.open("/config.json", "w");
-  if (!configFile)
-  {
-    Serial.println("failed to open config file for writing");
-    json["mqtt_hostname"] = "mqtt.waeevcontrol.com";
-    json["mqtt_port"] = 1883;
-    json["use_wifi"] = 1;
-    json["username"] = "";
-    json["password"] = "";
-#ifdef lora_beelan
-    json["devEui"] = "0000000000000001";
-    json["appEui"] = "0000000000000001";
-    json["appKey"] = "00000000000000000000000000000001";
-#endif
-
-#ifdef modbus_rtu // changed from ahu_board to modbus_rtu for ion meter specs
-    // if(device_config.device_type == ahu_board){
-    //  modbus rtu
-    json["baud_rate"] = 9600;
-    json["parity"] = SERIAL_8N2;
-    json["slave_id"] = 10;
-#endif
-  }
+  json["deepSleep_Enb"] = deepSleepEnb;
+  json["deepSleep_Time"] = deepSleepTime;
+  json["loraPack_sleepCnt"] = loraPcktSleepCnt;
+  json["dataSend_Int"] = dataSendInterval;
+  json["mqttLora_Toggle"] = mqttLoraToggle;
+  json["ota_manual"] = otaManual;
+  json["ota_url"] = otaUrl;
+  json["temp_offset"] = bme_temp_offset;
+  json["humd_offset"] = bme_humd_offset;
+  
   serializeJson(json, Serial);
   serializeJson(json, configFile);
   configFile.close();
+  Serial.println();
 }
 
 /**
@@ -181,7 +199,7 @@ int readFSParameters(void)
         }
         if (system_settings.write_to_eeprom != 5)
         {
-          Serial.print(F("wifi parameters not saved to eeprom"));
+          Serial.println(F("wifi parameters not saved to eeprom"));
           serializeJson(json, Serial);
           DEBUG_PRINTLN("\nparsed json");
 
@@ -233,9 +251,27 @@ int readFSParameters(void)
             system_settings.slave_id = json["slave_id"];
           }
           //}
-
-#endif
-
+      #endif
+      
+          if (json.containsKey("deepSleep_Enb"))
+            deepSleepEnb = json["deepSleep_Enb"];
+          if (json.containsKey("deepSleep_Time"))
+            deepSleepTime = json["deepSleep_Time"];
+           if (json.containsKey("loraPack_sleepCnt"))
+            loraPcktSleepCnt = json["loraPack_sleepCnt"];
+          if (json.containsKey("dataSend_Int"))
+            dataSendInterval = json["dataSend_Int"];
+          if (json.containsKey("mqttLora_Toggle"))
+            mqttLoraToggle = json["mqttLora_Toggle"];
+          if (json.containsKey("ota_manual"))
+            otaManual = json["ota_manual"];
+          if (json.containsKey("ota_url"))
+            strcpy((char *)otaUrl, json["ota_url"]);
+          if (json.containsKey("temp_offset"))
+            bme_temp_offset = json["temp_offset"];
+          if (json.containsKey("humd_offset"))
+            bme_humd_offset = json["humd_offset"];
+            
           EEPROM.put(addr, system_settings);
           EEPROM.commit();
         }
@@ -246,7 +282,16 @@ int readFSParameters(void)
           EEPROM.commit();
           writeFSParameters();
         }
-
+        Serial.println(String(system_settings.mqtt_hostname) + ":" + String(system_settings.mqtt_port) + "," + String(system_settings.username) + "," + String(system_settings.password));
+        Serial.print("SleepEnb:" + String(deepSleepEnb));
+        Serial.print(",SleepTime:" + String(deepSleepTime));
+        Serial.println(",SleepCnt:" + String(loraPcktSleepCnt));
+        Serial.println("Data Send Int:" + String(dataSendInterval));
+        Serial.println("MTT/LORA Toggle:" + String(mqttLoraToggle));
+        Serial.println("OTA Manual:" + String(otaManual));
+        Serial.println("OTA URL:" + String(otaUrl));
+        Serial.println("Temp Offset:" + String(bme_temp_offset));
+        Serial.println("Humidity Offset:" + String(bme_humd_offset));
         return 0;
       }
       else
@@ -303,7 +348,7 @@ void write_device_config(void)
   if (!configFile)
   {
     Serial.println("failed to open Device config file for writing");
-    json["device type"] = "wall sensor";
+    json["device type"] = "waeev-ifcmu-3f-cs";
     json["controllable"] = 1;
     json["bme"] = 1;
     json["mics"] = 0;
@@ -370,7 +415,7 @@ void deviceConfig(char conf_exists)
           if (json.containsKey("device type"))
           {
             Serial.println("json has device type node");
-            strcpy(device_config.device_type, json["device type"]);
+            strcpy(device_config.device_type, json["device type"]);            
           }
           else
             err = 1;
@@ -461,8 +506,8 @@ char initSPIFFS(void)
 {
   char conf_exist, device_conf_exist = 0;
 
-  EEPROM.begin(1024);
-  EEPROM.get(addr, system_settings);  
+  //EEPROM.begin(1024);
+  //EEPROM.get(addr, system_settings);  
 
   // start the flash file system
   if (!SPIFFS.begin(true))
@@ -488,13 +533,13 @@ char initSPIFFS(void)
   {
     if (file.isDirectory())
     {
-      DEBUG_PRINT("  DIR : ");
-      DEBUG_PRINTLN(file.name());
+      //DEBUG_PRINT("  DIR : ");
+      //DEBUG_PRINTLN(file.name());
     }
     else
     {
-      DEBUG_PRINT("  FILE: ");
-      DEBUG_PRINT(file.name());
+      //DEBUG_PRINT("  FILE: ");
+      //DEBUG_PRINT(file.name());
       if (strcmp(file.name(), "/config.json") == 0)
       {
         conf_exist = 1;
@@ -505,22 +550,22 @@ char initSPIFFS(void)
         device_conf_exist = 1;
       }
 
-      DEBUG_PRINT("\tSIZE: ");
-      DEBUG_PRINTLN(file.size());
+      //DEBUG_PRINT("\tSIZE: ");
+      //DEBUG_PRINTLN(file.size());
     }
     file = root.openNextFile();
   }
-  Serial.print("file exist: ");
-  Serial.println(conf_exist);
-  Serial.print("system_settings.ota_update: ");
-  Serial.println(system_settings.ota_update);
+  //Serial.print("file exist: ");
+  //Serial.println(conf_exist);
+  //Serial.print("system_settings.ota_update: ");
+  //Serial.println(system_settings.ota_update);
   // check if configuration file exist and if true read settings structure from it else write to implement it
-  if (conf_exist == 1 && system_settings.ota_update != 5)
+  if (conf_exist == 1 /*&& system_settings.ota_update != 5*/)
   {
     Serial.println("system_settings.ota_update = false should read");
     readFSParameters();
   }
-  else if (conf_exist == 1 && system_settings.ota_update == 5)
+  /*else if (conf_exist == 1 && system_settings.ota_update == 5)
   {
     Serial.println("system_settings.ota_update = true should Write after OTA");
     DEBUG_PRINTLN("create and write to config file");
@@ -530,7 +575,7 @@ char initSPIFFS(void)
     EEPROM.commit();
     // Read Configraution from eeprom and write it to json
     writeFSParameters();
-  }
+  }*/
 
   deviceConfig(device_conf_exist);
 }

@@ -3,7 +3,7 @@
 
 
 bool watchdog_long_process = false;
-const int wdtTimeout = 30000;  //time in ms to trigger the watchdog
+const int wdtTimeout = 60000;  //time in ms to trigger the watchdog
 hw_timer_t *timer = NULL;
 
 void IRAM_ATTR resetModule ( void ) {

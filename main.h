@@ -83,9 +83,9 @@ enum RelayState
 #elif defined(waeev_envs)
 #define FIRMWARE_VERSION "1.0.00"
 #elif defined(waeev_ifcmu_3f_cs)
-#define FIRMWARE_VERSION "1.0.01"
+#define FIRMWARE_VERSION "1.0.06"
 #elif defined(waeev_ifcmu_3f)
-#define FIRMWARE_VERSION "1.0.01"
+#define FIRMWARE_VERSION "1.0.07"
 #elif defined(wim_ndq_lxx)
 #define FIRMWARE_VERSION "1.0.00"
 #elif defined(wall_sleep)
@@ -238,6 +238,12 @@ enum RelayState
 
 #ifdef waeev_ifcmu_3f_cs // Waeev fancoil management
 #define bosch_BME680
+#define SDApin 2
+#define SCLpin 22
+#define MODBUS_RTU_TX 10 //  for waeev wall 17
+#define MODBUS_RTU_RX 9  // for waeev wall 16
+#define MAX485_RE_NEG 23
+#define MAX485_DE 23
 // #define ADXL
 // #define TSL2591 /not to be used
 // #define TSL2561
@@ -266,6 +272,13 @@ enum RelayState
 
 #ifdef waeev_ifcmu_3f // Waeev fancoil management
 #define bosch_BME680
+#define bosch_BME680
+#define SDApin 2
+#define SCLpin 22
+#define MODBUS_RTU_TX 10 //  for waeev wall 17
+#define MODBUS_RTU_RX 9  // for waeev wall 16
+#define MAX485_RE_NEG 23
+#define MAX485_DE 23
 // #define ADXL
 // #define TSL2591 /not to be used
 // #define TSL2561

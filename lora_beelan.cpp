@@ -13,6 +13,7 @@
 #include "MQTT.h"
 #include "fsparameter.h"
 #include "main.h"
+#include <WiFi.h>
 #include <EEPROM.h>
 #include <PubSubClient.h>
 #include <ModbusMaster.h>
@@ -20,6 +21,7 @@
 // #include <WiFi.h>
 
 extern ModbusMaster beca;
+
 extern struct reading sensors_reading;
 extern uint addr;
 extern PubSubClient mqttclient;
@@ -33,9 +35,10 @@ extern struct settings system_settings;
 // const char appEui[30] = "0000000000000001";
 // const char appKey[40] = "00000000000000000000000000000001";
 bool loraConnected = false;
+
 int lora_attempt = 0;
 
-int boardType = 3;
+int boardType = 1;
 
 // const unsigned long interval = 60000; // 30 s interval to send message
 unsigned long previousMillis = 0; // will store last time message sent
@@ -49,9 +52,23 @@ char lora_data[90];
 char outStr[100];
 byte recvStatus = 0;
 
+extern uint16_t dataSendInterval;
+extern uint8_t mqttLoraToggle;
+extern uint8_t otaManual;
+extern uint8_t deepSleepEnb;
+extern uint16_t deepSleepTime;
+extern char otaUrl[50];
+extern struct devices device_config;
+extern uint8_t espResetCmd;
+extern uint8_t otaUpdateCmd;
+extern float bme_temp_offset;
+extern int8_t bme_humd_offset;
+
 extern uint8_t power, fanSpeed, mode, lock, minu, hour, week, valve, speed;
+
 extern float targetTemp, roomTemp;
 extern uint32_t dataSendMs;
+extern uint32_t uptime;
 
 const sRFM_pins RFM_pins = {
     .CS = 18,
@@ -64,7 +81,7 @@ const sRFM_pins RFM_pins = {
 
 void handleCommand(void);
 extern void updateDeepSleepMode(uint8_t);
-extern void updateDeepSleepTime(uint8_t);
+extern void updateDeepSleepTime(uint16_t);
 extern void updateMqttBroker(char *);
 extern void updateMqttPort(uint32_t);
 extern void updateMqttUsername(char *);
@@ -73,6 +90,9 @@ extern void updateDataSendInt(uint16_t);
 extern void updateMqttLoraToggle(uint8_t);
 extern void updateOtaManual(uint8_t);
 extern void updateOtaUrl(char *);
+extern void updateTempOffset(float);
+extern void updateHumdOffset(int8_t);
+
 /*
  * function to intialize the lora
  */
@@ -92,7 +112,15 @@ void lora_init()
   }
 
   // Set LoRaWAN Class change CLASS_A or CLASS_C
+#ifdef battery_op
+  lora.setDeviceClass(CLASS_A);
+  Serial.println("Device is set in CLASS_A");
+#endif
+
+#ifndef battery_op
   lora.setDeviceClass(CLASS_C);
+  Serial.println("Device is set in CLASS_C");
+#endif
 
   // Set Data Rate
   lora.setDataRate(5);
@@ -108,9 +136,10 @@ void lora_init()
   lora.setAppKey(system_settings.appKey);
 
   // Join procedure
+
   bool isJoined = false;
   uint8_t loraJoinAttempt = 0;
-  while (!isJoined && loraJoinAttempt < 5)
+  while (!isJoined && loraJoinAttempt < 2)
   {
     Serial.print("Joining attempt:");
     Serial.println(loraJoinAttempt);
@@ -136,13 +165,15 @@ void lora_handle()
   if (loraConnected)
   {
     // Check interval overflow
-    if ((unsigned long)(millis() - previousMillis) > dataSendMs)
+    if (!deepSleepEnb && ((unsigned long)(millis() - previousMillis) > dataSendMs))
     {
       previousMillis = millis();
       sendLoraPacket(c);
       c++;
-      if (c > 3)
+      if (c > 6)
+      {
         c = 0;
+      }
     }
     handleLoraRx();
   }
@@ -153,7 +184,7 @@ void sendLoraPacket(uint8_t packetNum)
 #if defined waeev_board
   // double acc = sqrt(pow(sensors_reading.acc_x, 2) + pow(sensors_reading.acc_y, 2) + pow(sensors_reading.acc_z, 2));
 
-  boardType = 3;
+  boardType = 1;
   if (packetNum == 0)
   {
     Serial.println("lora Sending pckt-1");
@@ -180,11 +211,14 @@ void sendLoraPacket(uint8_t packetNum)
   {
     Serial.println("lora Sending pckt-3:");
     memset(lora_data, '\0', sizeof(lora_data));
-    sprintf((char *)lora_data, "%.2f,%.2f,%.2f,%.2f,%d,%d",
+    sprintf((char *)lora_data, "%.2f,%.2f,%.2f,%.2f,%.2f,%.1f,%d,%d,%d",
             sensors_reading.bosch_BME_iaq,
             sensors_reading.bosch_BME_Temprature,
             sensors_reading.bosch_BME_co2Equivalent,
             sensors_reading.bosch_BME_breathVocEquivalent,
+            sensors_reading.bosch_BME_WQI,
+            bme_temp_offset,
+            bme_humd_offset,
             packetNum,
             boardType);
     lora.sendUplink(lora_data, strlen(lora_data), 0, 1);
@@ -193,10 +227,69 @@ void sendLoraPacket(uint8_t packetNum)
   {
     Serial.println("lora Sending pckt-4:");
     memset(lora_data, 0, sizeof(lora_data));
-    sprintf((char *)lora_data, "%.2f,%.2f,%.2f,%d,%d",
+    sprintf((char *)lora_data, "%.2f,%.2f,%.2f,%.2f,%d,%d",
             sensors_reading.bosch_BME_Pressure,
             sensors_reading.bosch_BME_Humidity,
             sensors_reading.bosch_BME_iaqAccuracy,
+            sensors_reading.bosch_BME_staticIaq,
+            packetNum,
+            boardType);
+    lora.sendUplink(lora_data, strlen(lora_data), 0, 1);
+  }
+  else if (packetNum == 4)
+  {
+    Serial.println("lora send pckt-5");
+    memset(lora_data, 0, sizeof(lora_data));
+    uptime = (uint32_t)(millis() / 1000.0);
+    if (mqttLoraToggle != 1)
+    {
+      char ap_mac[20] = {0};
+      char ssid[20] = {0};
+      unsigned char *bssid = NULL;
+      WiFi.SSID().toCharArray(ssid, 20);
+      bssid = WiFi.BSSID();
+      snprintf(ap_mac, 20, "%02X:%02X:%02X:%02X:%02X:%02X", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
+      sprintf((char *)lora_data, "%d,%s,%d,%s,%s,%d,%d",
+              uptime,
+              ssid,
+              WiFi.RSSI(),
+              ap_mac,
+              WiFi.localIP().toString().c_str(),
+              packetNum,
+              boardType);
+    }
+    else
+    {
+      sprintf((char *)lora_data, "%d,,,,,%d,%d", uptime, packetNum, boardType);
+    }
+    lora.sendUplink(lora_data, strlen(lora_data), 0, 1);
+  }
+  else if (packetNum == 5)
+  {
+    Serial.println("lora send pckt-6");
+    memset(lora_data, 0, sizeof(lora_data));
+    sprintf((char *)lora_data, "%d,%d,%d,%d,%d,%d,%d",
+            otaManual,
+            dataSendInterval,
+            mqttLoraToggle,
+            deepSleepEnb,
+            deepSleepTime,
+            packetNum,
+            boardType);
+    lora.sendUplink(lora_data, strlen(lora_data), 0, 1);
+  }
+  else if (packetNum == 6)
+  {
+    Serial.println("lora send pckt-7");
+    memset(lora_data, 0, sizeof(lora_data));
+    sprintf((char *)lora_data, "%s,%s,%s,%d,%s,%s,%s,%d,%d",
+            system_settings.mqtt_hostname,
+            system_settings.username,
+            system_settings.password,
+            system_settings.mqtt_port,
+            otaUrl,
+            device_config.device_type,
+            FIRMWARE_VERSION,
             packetNum,
             boardType);
     lora.sendUplink(lora_data, strlen(lora_data), 0, 1);
@@ -241,11 +334,11 @@ void sendLoraPacket(uint8_t packetNum)
     c = 0;
   }
 #endif
+  Serial.println(lora_data);
 }
 
 void handleCommand(void)
 {
-
   uint8_t result = 0;
   Serial.println("Command Received");
 
@@ -361,6 +454,7 @@ void handleLoraRx(void)
   recvStatus = lora.readData(outStr);
   if (recvStatus)
   {
+    uint8_t validCmdRcvd = 0;
     bool need_save = false;
     Serial.println("lora rx:" + String(outStr));
     if ((int)outStr[0] == 1) // fan command
@@ -431,83 +525,117 @@ void handleLoraRx(void)
         Serial.println("Sleep Disable");
         updateDeepSleepMode(0);
       }
+
+      validCmdRcvd = 5;
+      espResetCmd = 1;
     }
     else if (outStr[0] == 's' && outStr[5] == 't') // sleeptm:5
     {
-      uint8_t tmp = atoi(&outStr[8]);
+      uint16_t tmp = atoi(&outStr[8]);
       updateDeepSleepTime(tmp);
       Serial.println("Sleep Time:" + String(tmp));
+      validCmdRcvd = 5;
     }
     else if (outStr[0] == 'm' && outStr[4] == 'b') // mqttbroker:XXXXXXX
     {
       updateMqttBroker(&outStr[11]);
       Serial.println("MQTT Broker:" + String(&outStr[11]));
+      validCmdRcvd = 6;
     }
     else if (outStr[0] == 'm' && outStr[4] == 'p' && outStr[5] == 'o') // mqttport:1885
     {
       uint16_t tmp = atoi(&outStr[9]);
       updateMqttPort(tmp);
       Serial.println("MQTT Port:" + String(tmp));
+      validCmdRcvd = 6;
     }
     else if (outStr[0] == 'm' && outStr[4] == 'u') // mqttusername:XXXXX
     {
       updateMqttUsername(&outStr[13]);
       Serial.println("MQTT Username:" + String(&outStr[13]));
+      validCmdRcvd = 6;
     }
     else if (outStr[0] == 'm' && outStr[4] == 'p' && outStr[5] == 'a') // mqttpass:XXXX
     {
       updateMqttPass(&outStr[9]);
       Serial.println("MQTT Password:" + String(&outStr[9]));
+      validCmdRcvd = 6;
     }
     else if (outStr[0] == 'r' && outStr[4] == 't') // reset
     {
-      Serial.println("Restarting ESP32");
-      delay(2000);
-      ESP.restart();
+      espResetCmd = 1;
     }
     else if (outStr[0] == 'o' && outStr[3] == 's') // otastart
     {
       Serial.println("OTA Command received");
-      if (initClientForFwUpdate())
-      {
-        firmware_update();
-      }
+      otaUpdateCmd = 1;
     }
     else if (outStr[0] == 'd' && outStr[4] == 's' && outStr[8] == 'i') // datasendinterval:30
     {
       uint16_t tmp = atoi(&outStr[17]);
       updateDataSendInt(tmp);
       Serial.println("Data Send Interval:" + String(tmp));
+      validCmdRcvd = 5;
     }
     else if (outStr[0] == 'm' && outStr[5] == 'l' && outStr[10] == 'a') // mqtt-lora-toggle:0
     {
       uint16_t tmp = atoi(&outStr[17]);
       updateMqttLoraToggle(tmp);
       Serial.println("MQTT/LORA Toggle:" + String(tmp));
+      validCmdRcvd = 5;
     }
     else if (outStr[0] == 'o' && outStr[3] == 'm' && outStr[8] == 'l') // otamanual:0
     {
       uint16_t tmp = atoi(&outStr[10]);
       updateOtaManual(tmp);
       Serial.println("OTA Manual:" + String(tmp));
+      validCmdRcvd = 5;
     }
     else if (outStr[0] == 'o' && outStr[3] == 'u' && outStr[5] == 'l') // otaurl:XXXX
     {
       updateOtaUrl(&outStr[7]);
       Serial.println("OTA URL:" + String(&outStr[7]));
+      validCmdRcvd = 6;
     }
-    if (need_save)
+    else if (outStr[0] == 't' && outStr[2] == 'o') // t_o:XXXX
     {
-      Serial.print("need save");
-      EEPROM.put(addr, system_settings);
-      EEPROM.commit();
-      writeFSParameters();
-      mqttclient.disconnect();
+      float tmp = atof(&outStr[4]);
+      updateTempOffset(tmp);
+      Serial.println("Temp Offset:" + String(tmp));
+      validCmdRcvd = 2;
+    }
+    else if (outStr[0] == 'h' && outStr[2] == 'o') // h_o:XXXX
+    {
+      int8_t tmp = atoi(&outStr[4]);
+      updateHumdOffset(tmp);
+      Serial.println("Humidity Offset:" + String(tmp));
+      validCmdRcvd = 2;
     }
 
-    //    #ifdef fan_drive
-    //    control((int)outStr[0]);
-    //    #endif
+    if (validCmdRcvd)
+    {
+      if (validCmdRcvd == 0)
+      {
+        sendLoraPacket(0);
+      }
+      else if (validCmdRcvd == 2)
+      {
+        sendLoraPacket(2);
+      }
+      else if (validCmdRcvd == 5)
+      {
+        sendLoraPacket(5);
+      }
+      else if (validCmdRcvd == 6)
+      {
+        sendLoraPacket(6);
+      }
+
+      if (mqttLoraToggle != 1)
+      {
+        MQTT_Periodic_status();
+      }
+    }
   }
 
   // Check Lora RX

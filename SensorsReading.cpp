@@ -48,8 +48,8 @@ extern Adafruit_ADXL345_Unified accel;
 Adafruit_BMP085 bmp; // an Adafruit_BMP085 object to read temperature
 bool BMP_flag;
 int temperature;
-float bme_temp_offset = 3;
-
+extern float bme_temp_offset;
+extern int8_t bme_humd_offset;
 #ifdef envs_card
 // AIR SENSOR
 uint8_t AIR = MQ_135_AIRPin_no; // the pin no. that the MQ135 sensor Analog output connect to it
@@ -471,9 +471,9 @@ void read_bosch_BME680_sensor()
     output += ", " + String(iaqSensor.co2Equivalent);
     output += ", " + String(iaqSensor.breathVocEquivalent);
     DEBUG_PRINTLN(output);
-    sensors_reading.bosch_BME_Temprature = iaqSensor.temperature - bme_temp_offset;
+    sensors_reading.bosch_BME_Temprature = iaqSensor.temperature + bme_temp_offset;
     sensors_reading.bosch_BME_Pressure = iaqSensor.pressure;
-    sensors_reading.bosch_BME_Humidity = iaqSensor.humidity;
+    sensors_reading.bosch_BME_Humidity = iaqSensor.humidity + bme_humd_offset;
     sensors_reading.bosch_BME_Gas = iaqSensor.gasResistance;
     sensors_reading.bosch_BME_iaq = iaqSensor.iaq;
     sensors_reading.bosch_BME_iaqAccuracy = iaqSensor.iaqAccuracy;

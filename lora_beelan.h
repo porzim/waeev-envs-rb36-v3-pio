@@ -21,7 +21,6 @@ void lora_handle();
 void sendLoraPacket(uint8_t);
 void handleLoraRx(void);
 
-
 /****************************** extern global class objects *****************************/
 
 

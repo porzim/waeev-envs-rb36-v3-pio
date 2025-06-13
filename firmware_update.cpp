@@ -23,7 +23,7 @@ const char *update_status_str_ptr = no_update_request_str;
 const char update_error_str[] = UPDATE_ERROR_STRING;
 
 // #define SERVER_NAME "http://www.the-diy-life.co"
-// #define SERVER_NAME "https://otas.waeevcontrol.com"
+#define SERVER_NAME "https://otas.waeevcontrol.com"
 
 // #define SERVER_NAME "http://www.d-hybrid.com/fu"
 
@@ -31,19 +31,46 @@ extern struct settings system_settings;
 extern uint addr;
 extern struct devices device_config;
 extern uint addr_dt_e;
-extern char otaUrl[35];
+extern char otaUrl[50];
+extern uint8_t deepSleepEnb;
 
 char *getOtaServerName(void)
 {
+  strcpy(otaUrl, SERVER_NAME);
   return otaUrl;
 }
 
 bool check_fw_update_available()
 /* function checks if a new version is available on server */
 {
-  if (strcmp(latest_fw_ver, fw_ver))
+  // First check for 2 no of dots in the version string
+  char tmpStr[10] = {0};
+  uint8_t dotCnt = 0;
+  strncpy(tmpStr, latest_fw_ver, sizeof(tmpStr));
+  for (uint8_t i = 0; i < sizeof(tmpStr); i++)
   {
+    if (tmpStr[i] == '.')
+    {
+      dotCnt++;
+    }
+  }
+  if (dotCnt != 2)
+  {
+    Serial.println("Not valid version string");
+    return false;
+  }
+
+  // Compare version number
+  String newFwVer = String(latest_fw_ver);
+  String currFwVer = String(fw_ver);
+  if (newFwVer > currFwVer)
+  {
+    Serial.println("New Version Found:" + newFwVer);
     return true;
+  }
+  else
+  {
+    Serial.println("Device have latest version");
   }
   return false;
 }
@@ -52,34 +79,36 @@ void get_latest_fw_version_periodic_handler(void)
 /* function that checks if the time is elasped to check and if correct version is available for the specific unit type*/
 {
   //  Serial.println("Call ota update method");
-
-#ifndef wall_sleep
   // every CHECK_FOR_UPDATE_TIME_SPAN = 15 min update the update time to current time
-  if (millis() - update_time > CHECK_FOR_UPDATE_TIME_SPAN)
+  if (!deepSleepEnb)
   {
-    update_time = millis();
-#endif
-    initClientForFwUpdate();
-#ifndef wall_sleep
+    if (millis() - update_time > (uint32_t)CHECK_FOR_UPDATE_TIME_SPAN)
+    {
+      update_time = millis();
+      initClientForFwUpdate();
+    }
   }
-#endif
+  else
+  {
+    initClientForFwUpdate();
+  }
 }
 
 bool initClientForFwUpdate(void)
 {
 #ifndef wall_sleep // to debug
-  Serial.println("Update version check...");
-  Serial.println("My IP address: ");
-  Serial.println(WiFi.localIP());
+  // Serial.println("Update version check...");
+  // Serial.println("My IP address: ");
+  // Serial.println(WiFi.localIP());
 #endif
   HTTPClient httpClient;
   httpClient.setTimeout(1000);
-  char url[80];
+  char url[100];
   memset(url, '\0', sizeof(url));
   strcpy(url, otaUrl);
-  Serial.print("My OTA Url:");
-  Serial.println(otaUrl);
-  Serial.println(url);
+  // Serial.print("My OTA Url:");
+  // erial.println(otaUrl);
+  // Serial.println(url);
 #ifdef wall_board
   // if(device_config.device_type == wall_board)
   strcat(url, "/fv_wall_sensor");
@@ -161,11 +190,11 @@ bool initClientForFwUpdate(void)
   if (httpCode == 200)
   {
 #ifndef wall_sleep
-    Serial.println("version check...");
+    // Serial.println("version check...");
 #endif
     String newFWVersion = httpClient.getString();
 #ifndef wall_sleep
-    Serial.println(newFWVersion);
+    // Serial.println(newFWVersion);
 #endif
     memset(latest_fw_ver, 0, FW_VERSION_MAX_STRING_LENGTH);
     newFWVersion.toCharArray(latest_fw_ver, sizeof(latest_fw_ver));
@@ -173,8 +202,10 @@ bool initClientForFwUpdate(void)
     if (check_fw_update_available())
     {
       update_fw = true;
+      return true;
     }
   }
+  return false;
 }
 
 void firmware_update(void)
@@ -184,7 +215,10 @@ void firmware_update(void)
   WiFiClientSecure client;
   // Reading data over SSL may be slow, use an adequate timeout
   client.setTimeout(12000 / 1000); // timeout argument is defined in seconds for setTimeout
-
+  if (!deepSleepEnb)
+  {
+    watchdog_long_process_notify(1);
+  }
   DEBUG_PRINTLN("Updating SPIFFS...");
   //      watchdog_long_process_notify(true);
   char url[80];
@@ -359,24 +393,28 @@ void firmware_update(void)
     update_status_str_ptr = update_error_str;
   }
   //     watchdog_long_process_notify(false);
+
+  if (!deepSleepEnb)
+  {
+    watchdog_long_process_notify(0);
+  }
 }
 
 void fw_update_req_check_periodic_handler(void)
 {
-#ifndef wall_sleep
-  // every CHECK_FOR_UPDATE_REQUEST_TIME_SPAN = 2 min update the update time to current time
-  if (millis() - update_fw_req_check_time > CHECK_FOR_UPDATE_REQUEST_TIME_SPAN)
+  if (deepSleepEnb == 0)
   {
-    update_fw_req_check_time = millis();
-#endif
-    if (update_fw == true)
+    // every CHECK_FOR_UPDATE_REQUEST_TIME_SPAN = 2 min update the update time to current time
+    if (millis() - update_fw_req_check_time > CHECK_FOR_UPDATE_REQUEST_TIME_SPAN)
     {
-      update_fw = false;
-      firmware_update();
+      update_fw_req_check_time = millis();
     }
-#ifndef wall_sleep
   }
-#endif
+  if (update_fw == true)
+  {
+    update_fw = false;
+    firmware_update();
+  }
 }
 
 void fw_update_periodic_handler()
