@@ -1,1 +1,0 @@
-ssh-agent ./session-starter.sh

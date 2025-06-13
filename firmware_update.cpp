@@ -1,6 +1,7 @@
 #include "firmware_update.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 
 #define DEBUG_ESP_HTTP_UPDATE
 #define DEBUG_ESP_PORT Serial
@@ -34,11 +35,11 @@ extern uint addr_dt_e;
 extern char otaUrl[50];
 extern uint8_t deepSleepEnb;
 
-char *getOtaServerName(void)
+/*char *getOtaServerName(void)
 {
   strcpy(otaUrl, SERVER_NAME);
   return otaUrl;
-}
+}*/
 
 bool check_fw_update_available()
 /* function checks if a new version is available on server */
@@ -156,16 +157,12 @@ bool initClientForFwUpdate(void)
 
 #elif defined(waeev_ifcmu_3f)
   // else if(device_config.device_type == waeev_board)
-  strcat(url, "/fv_waeev_ifcmu_3f");
-  Serial.println("My OTA Url: ");
-  Serial.println(url);
+  strcat(url, "/fv_waeev_ifcmu_3fu_v2");
   httpClient.begin(url);
 
 #elif defined(waeev_ifcmu_3f_cs)
   // else if(device_config.device_type == waeev_board)
   strcat(url, "/fv_waeev_ifcmu_3f_cs");
-  Serial.println("My OTA Url: ");
-  Serial.println(url);
   httpClient.begin(url);
 
 #elif defined(wall_sleep)
@@ -259,7 +256,7 @@ void firmware_update(void)
   t_httpUpdate_return ret = httpUpdate.updateSpiffs(client, url);
 
 #elif defined(waeev_ifcmu_3f)
-  strcat(url, "/waeev_ifcmu_3f.img");
+  strcat(url, "/waeev_ifcmu_3fu_v2_spiffs.bin");
   t_httpUpdate_return ret = httpUpdate.updateSpiffs(client, url);
 
 #elif defined(waeev_board) && defined(C_ESP32)
@@ -347,7 +344,7 @@ void firmware_update(void)
     t_httpUpdate_return ret = httpUpdate.update(client, url);
 
 #elif defined(waeev_ifcmu_3f)
-    strcat(url, "/waeev_ifcmu_3f.bin");
+    strcat(url, "/waeev_ifcmu_3fu_v2_fw.bin");
     t_httpUpdate_return ret = httpUpdate.update(client, url);
 
 #elif defined(waeev_board) && defined(C_ESP32)

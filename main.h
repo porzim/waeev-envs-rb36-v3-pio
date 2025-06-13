@@ -1,5 +1,6 @@
 #ifndef MAIN_H_
 #define MAIN_H_
+#include <stdint.h>
 
 struct devices
 {
@@ -85,7 +86,8 @@ enum RelayState
 #elif defined(waeev_ifcmu_3f_cs)
 #define FIRMWARE_VERSION "1.0.06"
 #elif defined(waeev_ifcmu_3f)
-#define FIRMWARE_VERSION "1.0.07"
+#define FIRMWARE_VERSION "1.1.00"
+#define HARDWARE_VERSION "v2"
 #elif defined(wim_ndq_lxx)
 #define FIRMWARE_VERSION "1.0.00"
 #elif defined(wall_sleep)
@@ -104,7 +106,7 @@ enum RelayState
 #define ON_MESSAGE_LENGTH 11
 #define OFF_MESSAGE_LENGTH 11
 #define MQTT_PWM_MAX_LENGTH 50
-#define MQTT_SOCKET_TIMEOUT 2
+//#define MQTT_SOCKET_TIMEOUT 2
 #define MQTT_SENSOR_TOPIC_LENGTH 50
 #define WAKE_UP_TIME 60000
 // define the data upload interval
@@ -272,13 +274,13 @@ enum RelayState
 
 #ifdef waeev_ifcmu_3f // Waeev fancoil management
 #define bosch_BME680
-#define bosch_BME680
 #define SDApin 2
 #define SCLpin 22
 #define MODBUS_RTU_TX 10 //  for waeev wall 17
 #define MODBUS_RTU_RX 9  // for waeev wall 16
 #define MAX485_RE_NEG 23
 #define MAX485_DE 23
+#define ONE_WIRE_DATA 12
 // #define ADXL
 // #define TSL2591 /not to be used
 // #define TSL2561
@@ -303,6 +305,8 @@ enum RelayState
 // #define ion_neg 38
 // #define battery_pin 32
 #define modbus_rtu
+#define ONE_WIRE_TEMP_SENSOR
+#define THERMOSTAT_THRESHOLD_TRIG_WAIT_TIME   300000    // 5 min
 #endif
 
 #ifdef wim_nd_lxx // Negative Ion detector

@@ -1,9 +1,9 @@
-#include <WiFi.h> // Load Wi-Fi library
+#include <WiFi.h>
 #include <FS.h>
 #include "SPIFFS.h"
 #include <string.h>
 #include <WebServer.h>
-#include "ArduinoJson.h"
+#include <ArduinoJson.h>
 #include <Arduino.h>
 #include "main.h"
 
@@ -12,36 +12,7 @@
 #include <EEPROM.h>
 #include "MQTT.h"
 
-// struct settings temp=
-//{
-//   "talky-things.com",
-//   1883,
-//   "hadron",
-//   "hadron^2019",
-//   false,
-//   false,
-//   1,
-////  "sub_topic",
-////  "status_topic",
-////  "on",
-////  "off",
-//#ifdef ahu_board
-////if(device_config.device_type == ahu_board){
-//  9600, /* baud rate */
-//  SERIAL_8N2, /*number of bits , parity, stop bit  */
-//  10, /* slave id */
-//  //}
-//#endif
-//#ifdef lora_beelan
-//"0000000000000001",
-//"0000000000000001",
-//"00000000000000000000000000000001",
-//
-//#endif
-// 123
-//};
-
-const char device_config_file[] = "/device_config.json";
+const char device_config_file[] = "device_config.json";
 extern struct settings system_settings;
 extern uint8_t deepSleepEnb;
 extern uint16_t deepSleepTime;
@@ -52,22 +23,18 @@ extern uint8_t otaManual;
 extern char otaUrl[50];
 extern float bme_temp_offset;
 extern int8_t bme_humd_offset;
+extern char uLabel[15];
+
+#ifdef ONE_WIRE_TEMP_SENSOR
+extern float waterWinterThreshold;
+extern float waterSummerThreshold;
+#endif
 
 uint addr = 109;
 uint addr_dt_e = 1; // MQTT_HOSTNAME_LENGTH + MQTT_USERNAME_LENGTH + MQTT_PASSWORD_LENGTH + MQTT_SUB_TOPIC_LENGTH + MQTT_STATUS_TOPIC_LENGTH + ON_MESSAGE_LENGTH + OFF_MESSAGE_LENGTH + MQTT_PWM_MAX_LENGTH + 2;
 
 extern struct devices device_config;
 
-/**
-    write the SPIFFS parameters, for our case they are:
-    mqtt_hostname
-    username
-    password
-    sub_topic
-    status_topic
-    on_message
-    off_message
-*/
 void writeFSParameters(void)
 {
   //struct settings temp = {0};
@@ -75,7 +42,7 @@ void writeFSParameters(void)
   // save the custom parameters to FS
   // if (shouldSaveConfig) {
   Serial.println("saving config To JSON");
-  DynamicJsonDocument doc(1024);
+  JsonDocument doc;
   JsonObject json = doc.to<JsonObject>();
 
   // start eeprom, and get the data from it in settings struct
@@ -83,13 +50,6 @@ void writeFSParameters(void)
 
   //EEPROM.get(addr, temp);
 
-/*  
-  if (temp.write_flag == 123)
-  { // if 123 take values from eprom
-    memcpy(&system_settings, &temp, sizeof(struct settings));
-
-  } // else take values from default
-  */
   File configFile = SPIFFS.open("/config.json", "w");
   if (!configFile)
   {
@@ -109,6 +69,13 @@ void writeFSParameters(void)
     mqttLoraToggle = 0;
     otaManual = 0;    
     strcpy(otaUrl, "https://otas.waeevcontrol.com");
+    bme_temp_offset = -3.0;
+    bme_humd_offset = 10;
+    strcpy(uLabel, "3f");
+    #ifdef ONE_WIRE_TEMP_SENSOR
+    waterWinterThreshold = 0.0;
+    waterSummerThreshold = 0.0;
+    #endif
   }
   json["mqtt_hostname"] = system_settings.mqtt_hostname;
   json["mqtt_port"] = system_settings.mqtt_port;
@@ -147,131 +114,79 @@ void writeFSParameters(void)
   json["ota_url"] = otaUrl;
   json["temp_offset"] = bme_temp_offset;
   json["humd_offset"] = bme_humd_offset;
-  
+  json["unit_label"] = uLabel;
+  #ifdef ONE_WIRE_TEMP_SENSOR
+  json["water_winter_threshold"] = waterWinterThreshold;
+  json["water_summer_threshold"] = waterSummerThreshold;
+  #endif
   serializeJson(json, Serial);
   serializeJson(json, configFile);
   configFile.close();
   Serial.println();
 }
 
-/**
-    read the SPIFFS saved parameters, for our case they are \n
-    mqtt_hostname
-    username
-    password
-    sub_topic
-    status_topic
-    on_message
-    off_message
-
-    @return 0: no errors\n
-            1: failed to read the parameters.
-*/
 int readFSParameters(void)
 {
-  // read configuration from FS json
-  Serial.println("mounting FS...");
-  //  EEPROM.begin(512);
-  //  EEPROM.get(addr, system_settings);
-
-  if (SPIFFS.begin())
-  {
-    Serial.println("mounted file system");
+  //if (SPIFFS.begin())
+  //{
     if (SPIFFS.exists("/config.json"))
     {
-      // file exists, reading and loading
-      DEBUG_PRINTLN("reading config file");
       File configFile = SPIFFS.open("/config.json", "r");
       if (configFile)
-      {
-        DEBUG_PRINTLN("opened config file");
+      {        
         size_t size = configFile.size();
-        // Allocate a buffer to store contents of the file.
-        std::unique_ptr<char[]> buf(new char[size]);
+        std::unique_ptr<char[]> buf(new char[size + 1]);
         configFile.readBytes(buf.get(), size);
-        DynamicJsonDocument json(1024);
-        auto error = deserializeJson(json, buf.get());
-        if (error)
+        buf[size] = '\0';
+        configFile.close();
+
+        JsonDocument json;
+        DeserializationError error = deserializeJson(json, (const char*) buf.get());
+
+        if(error)
         {
-          Serial.print(F("deserializeJson() failed with code "));
+          Serial.print("JSON Parsing Failed: ");
           Serial.println(error.c_str());
           return 1;
         }
+        
         if (system_settings.write_to_eeprom != 5)
         {
-          Serial.println(F("wifi parameters not saved to eeprom"));
-          serializeJson(json, Serial);
-          DEBUG_PRINTLN("\nparsed json");
+          //Serial.println(F("wifi parameters not saved to eeprom"));
+          //serializeJson(json, Serial);
+          
+          strcpy(system_settings.mqtt_hostname, json["mqtt_hostname"]);
+          system_settings.mqtt_port = json["mqtt_port"];
+          system_settings.use_wifi = json["use_wifi"];
+          strcpy(system_settings.username, json["username"]);
+          strcpy(system_settings.password, json["password"]);
+          
+          #ifdef lora_beelan
+          strcpy((char *)system_settings.devEui, json["devEui"]);
+          strcpy((char *)system_settings.appEui, json["appEui"]);
+          strcpy((char *)system_settings.appKey, json["appKey"]);
+          #endif
 
-          if (json.containsKey("mqtt_hostname"))
-            strcpy(system_settings.mqtt_hostname, json["mqtt_hostname"]);
-          else
-            Serial.println("failed to load json config");
-          if (json.containsKey("mqtt_port"))
-          {
-            system_settings.mqtt_port = json["mqtt_port"];
-          }
-          if (json.containsKey("use_wifi"))
-          {
-            system_settings.use_wifi = json["use_wifi"];
-          }
-          if (json.containsKey("username"))
-            strcpy(system_settings.username, json["username"]);
-          if (json.containsKey("password"))
-            strcpy(system_settings.password, json["password"]);
-#ifdef lora_beelan
-          if (json.containsKey("devEui"))
-            strcpy((char *)system_settings.devEui, json["devEui"]);
-          if (json.containsKey("appEui"))
-            strcpy((char *)system_settings.appEui, json["appEui"]);
-          if (json.containsKey("appKey"))
-            strcpy((char *)system_settings.appKey, json["appKey"]);
-#endif
-            //        if (json.containsKey("sub_topic"))
-            //          strcpy(system_settings.sub_topic, json["sub_topic"]);
-            //        if (json.containsKey("status_topic"))
-            //          strcpy(system_settings.status_topic, json["status_topic"]);
-            //        if (json.containsKey("on_message"))
-            //          strcpy(system_settings.on_message, json["on_message"]);
-            //        if (json.containsKey("off_message"))
-            //          strcpy(system_settings.off_message, json["off_message"]);
-
-#ifdef modbus_rtu // changed from ahu_board to modbus_rtu for ion meter specs
-          // if(device_config.device_type == ahu_board){
-          if (json.containsKey("baud_rate"))
-          {
-            system_settings.baud_rate = json["baud_rate"];
-          }
-          if (json.containsKey("parity"))
-          {
-            system_settings.parity = json["parity"];
-          }
-          if (json.containsKey("slave_id"))
-          {
-            system_settings.slave_id = json["slave_id"];
-          }
-          //}
-      #endif
+          #ifdef modbus_rtu // changed from ahu_board to modbus_rtu for ion meter specs
+          system_settings.baud_rate = json["baud_rate"];
+          system_settings.parity = json["parity"];
+          system_settings.slave_id = json["slave_id"];
+          #endif
       
-          if (json.containsKey("deepSleep_Enb"))
-            deepSleepEnb = json["deepSleep_Enb"];
-          if (json.containsKey("deepSleep_Time"))
-            deepSleepTime = json["deepSleep_Time"];
-           if (json.containsKey("loraPack_sleepCnt"))
-            loraPcktSleepCnt = json["loraPack_sleepCnt"];
-          if (json.containsKey("dataSend_Int"))
-            dataSendInterval = json["dataSend_Int"];
-          if (json.containsKey("mqttLora_Toggle"))
-            mqttLoraToggle = json["mqttLora_Toggle"];
-          if (json.containsKey("ota_manual"))
-            otaManual = json["ota_manual"];
-          if (json.containsKey("ota_url"))
-            strcpy((char *)otaUrl, json["ota_url"]);
-          if (json.containsKey("temp_offset"))
-            bme_temp_offset = json["temp_offset"];
-          if (json.containsKey("humd_offset"))
-            bme_humd_offset = json["humd_offset"];
-            
+          deepSleepEnb = json["deepSleep_Enb"];
+          deepSleepTime = json["deepSleep_Time"];
+          loraPcktSleepCnt = json["loraPack_sleepCnt"];
+          dataSendInterval = json["dataSend_Int"];
+          mqttLoraToggle = json["mqttLora_Toggle"];
+          otaManual = json["ota_manual"];
+          strcpy((char *)otaUrl, json["ota_url"]);
+          bme_temp_offset = json["temp_offset"];
+          bme_humd_offset = json["humd_offset"];
+          strcpy((char *)uLabel, json["unit_label"]);
+          #ifdef ONE_WIRE_TEMP_SENSOR
+          waterWinterThreshold = json["water_winter_threshold"];
+          waterSummerThreshold = json["water_summer_threshold"];
+          #endif
           EEPROM.put(addr, system_settings);
           EEPROM.commit();
         }
@@ -282,16 +197,39 @@ int readFSParameters(void)
           EEPROM.commit();
           writeFSParameters();
         }
-        Serial.println(String(system_settings.mqtt_hostname) + ":" + String(system_settings.mqtt_port) + "," + String(system_settings.username) + "," + String(system_settings.password));
-        Serial.print("SleepEnb:" + String(deepSleepEnb));
-        Serial.print(",SleepTime:" + String(deepSleepTime));
-        Serial.println(",SleepCnt:" + String(loraPcktSleepCnt));
-        Serial.println("Data Send Int:" + String(dataSendInterval));
-        Serial.println("MTT/LORA Toggle:" + String(mqttLoraToggle));
-        Serial.println("OTA Manual:" + String(otaManual));
-        Serial.println("OTA URL:" + String(otaUrl));
-        Serial.println("Temp Offset:" + String(bme_temp_offset));
-        Serial.println("Humidity Offset:" + String(bme_humd_offset));
+        Serial.print(system_settings.mqtt_hostname);
+        Serial.print(":");
+        Serial.print(system_settings.mqtt_port);
+        Serial.print(",");
+        Serial.print(system_settings.username);
+        Serial.print(",");
+        Serial.println(system_settings.password);
+        Serial.print("SleepEnb:");
+        Serial.print(deepSleepEnb);
+        Serial.print(",SleepTime:");
+        Serial.print(deepSleepTime);
+        Serial.print(",SleepCnt:");
+        Serial.println(loraPcktSleepCnt);
+        Serial.print("Data Send Int:");
+        Serial.println(dataSendInterval);
+        Serial.print("MTT/LORA Toggle:");
+        Serial.println(mqttLoraToggle);
+        Serial.print("OTA Manual:");
+        Serial.println(otaManual);
+        Serial.print("OTA URL:");
+        Serial.println(otaUrl);
+        Serial.print("Temp Offset:");
+        Serial.println(bme_temp_offset);
+        Serial.print("Humidity Offset:");
+        Serial.println(bme_humd_offset);
+        Serial.print("Unit Label:");
+        Serial.println(uLabel);
+        #ifdef ONE_WIRE_TEMP_SENSOR
+        Serial.print("Water Winter Threshold:");
+        Serial.println(waterWinterThreshold);
+        Serial.print("Water Summer Threshold:");
+        Serial.println(waterSummerThreshold);
+        #endif
         return 0;
       }
       else
@@ -299,33 +237,20 @@ int readFSParameters(void)
     }
     else
       Serial.println("file doesn't exists!");
-  }
-  else
-  {
-    Serial.println("failed to mount FS");
-  }
+  //}
+  //else
+  //{
+  //  Serial.println("failed to mount FS");
+  //}
   return 1;
 }
 
-/**
-    write the SPIFFS parameters, for device type file they are:
-    device type
-    controllable
-    bme
-    mics;
-    fsp;
-    presence;
-    pm;
-    ota_update;
-
-*/
 void write_device_config(void)
 {
-
   // save the custom parameters to FS
   // if (shouldSaveConfig) {
   Serial.println("saving Device config To JSON");
-  DynamicJsonDocument doc(1024);
+  JsonDocument doc;
   Serial.println("Device config json doc");
   JsonObject json = doc.to<JsonObject>();
   Serial.println("Device config json object");
@@ -335,12 +260,12 @@ void write_device_config(void)
   Serial.println("Device config get struct from eeprom");
 
   json["device type"] = device_config.device_type;
-  json["controllable"] = device_config.controllable;
-  json["bme"] = device_config.bme;
-  json["mics"] = device_config.mics;
-  json["fsp"] = device_config.fsp;
-  json["presence"] = device_config.presence;
-  json["pm"] = device_config.pm;
+  /*json["controllable"] = (unsigned char)device_config.controllable;
+  json["bme"] = (unsigned char)device_config.bme;
+  json["mics"] = (unsigned char)device_config.mics;
+  json["fsp"] = (unsigned char)device_config.fsp;
+  json["presence"] = (unsigned char)device_config.presence;
+  json["pm"] = (unsigned char)device_config.pm;*/
   Serial.println("Device config json nodes added");
 
   File configFile = SPIFFS.open("/device_config.json", "w");
@@ -348,7 +273,7 @@ void write_device_config(void)
   if (!configFile)
   {
     Serial.println("failed to open Device config file for writing");
-    json["device type"] = "waeev-ifcmu-3f-cs";
+    json["device type"] = "waeev-ifcmu-3fu-v2";
     json["controllable"] = 1;
     json["bme"] = 1;
     json["mics"] = 0;
@@ -364,11 +289,12 @@ void write_device_config(void)
 
 void deviceConfig(char conf_exists)
 {
-  Serial.println("In deviceConfig function");
+  //Serial.println("In deviceConfig function");
   char err = 0;
 
   if (!conf_exists)
   {
+    Serial.println("Device config file not exist");
     goto END;
   }
   //   EEPROM.begin(512);
@@ -388,120 +314,68 @@ void deviceConfig(char conf_exists)
   {
     Serial.println("ota update = false");
     // Read Configraution from eeprom and write it to json
-    Serial.println("Read from eeprom");
-    Serial.println(device_config.device_type);
-    Serial.println(device_config.ota_update);
+    //Serial.println("Read from eeprom");
+    //Serial.println(device_config.device_type);
+    //Serial.println(device_config.ota_update);
     //    EEPROM.begin(512);
     //    EEPROM.get(addr_dt_e, device_config);
-
-    if (SPIFFS.begin())
+    
+    if (SPIFFS.exists("/device_config.json"))
     {
-      if (SPIFFS.exists(device_config_file))
+      File configFile = SPIFFS.open("/device_config.json", "r");
+      if (configFile)
       {
-        File configFile = SPIFFS.open(device_config_file, "r");
-        if (configFile)
+        size_t size = configFile.size();
+        std::unique_ptr<char[]> buf(new char[size + 1]);
+        configFile.readBytes(buf.get(), size);
+        buf[size] = '\0';
+        configFile.close();
+
+        JsonDocument json;
+        DeserializationError error = deserializeJson(json, (const char*) buf.get());
+
+        if(error)
         {
-          size_t size = configFile.size();
-          // Allocate a buffer to store contents of the file.
-          std::unique_ptr<char[]> buf(new char[size]);
-          configFile.readBytes(buf.get(), size);
-          DynamicJsonDocument json(500);
-          auto error = deserializeJson(json, buf.get());
-          if (error)
-          {
-            goto END;
-          }
-          serializeJson(json, Serial);
-          if (json.containsKey("device type"))
-          {
-            Serial.println("json has device type node");
-            strcpy(device_config.device_type, json["device type"]);            
-          }
-          else
-            err = 1;
-
-          if (json.containsKey("controllable"))
-          {
-            Serial.println("json has controllable node");
-            device_config.controllable = json["controllable"];
-          }
-          else
-            err = 1;
-
-          if (json.containsKey("bme"))
-          {
-            Serial.println("json has bme node");
-            device_config.bme = json["bme"];
-          }
-          else
-            err = 1;
-
-          if (json.containsKey("mics"))
-          {
-            Serial.println("json has mics node");
-            device_config.mics = json["mics"];
-          }
-          else
-            err = 1;
-
-          if (json.containsKey("fsp"))
-          {
-            Serial.println("json has fsp node");
-            device_config.fsp = json["fsp"];
-          }
-          else
-            err = 1;
-
-          if (json.containsKey("presence"))
-          {
-            Serial.println("json has presence node");
-            device_config.presence = json["presence"];
-          }
-          else
-            err = 1;
-
-          if (json.containsKey("pm"))
-          {
-            Serial.println("json has pm node");
-            device_config.pm = json["pm"];
-          }
-          else
-            err = 1;
+          Serial.print("JSON Parsing Failed: ");
+          Serial.println(error.c_str());
+          err = 1;
+          goto END;
         }
-        else
-          Serial.println("failed to open the file!");
+        
+        strcpy(device_config.device_type, json["device type"]); 
+        Serial.print("Device Type: ");
+        Serial.println(device_config.device_type);           
+        /*device_config.controllable = json["controllable"];          
+        device_config.bme = json["bme"];
+        device_config.mics = json["mics"];
+        device_config.fsp = json["fsp"];
+        device_config.presence = json["presence"];
+        device_config.pm = json["pm"]; */       
       }
       else
-        Serial.println("file does not exist!");
+        Serial.println("failed to open the file");
     }
     else
-      Serial.println("failed to begin spiffs!");
+      Serial.println("device_config does not exist!");
+    
   }
 
 END:
   if (err)
   {
     strcpy(device_config.device_type, "waeev sensor");
-    device_config.controllable = 1;
+    /*device_config.controllable = 1;
     device_config.bme = 1;
     device_config.mics = 0;
     device_config.fsp = 0;
     device_config.presence = 0;
-    device_config.pm = 0;
+    device_config.pm = 0;*/
     device_config.ota_update = 0;
-  }
-  Serial.println("Put to EEPROM!");
+  }  
   EEPROM.put(addr_dt_e, device_config);
-  EEPROM.commit();
-  Serial.println("After commit to EEPROM!");
+  EEPROM.commit();  
 }
-/**
 
-
-
-  @return error 0 : no errors
-                1: error intializing
-*/
 char initSPIFFS(void)
 {
   char conf_exist, device_conf_exist = 0;
@@ -538,16 +412,17 @@ char initSPIFFS(void)
     }
     else
     {
-      //DEBUG_PRINT("  FILE: ");
-      //DEBUG_PRINT(file.name());
-      if (strcmp(file.name(), "/config.json") == 0)
+      // DEBUG_PRINT("  FILE: ");
+      // DEBUG_PRINT(file.name());
+      if (strcmp(file.name(), "config.json") == 0)
       {
         conf_exist = 1;
-        DEBUG_PRINT("\tconfig file exist");
+        //DEBUG_PRINT("config file exist\n");
       }
       else if (strcmp(file.name(), device_config_file) == 0)
       {
         device_conf_exist = 1;
+        //DEBUG_PRINT("Device config file exist\n");
       }
 
       //DEBUG_PRINT("\tSIZE: ");
@@ -562,7 +437,7 @@ char initSPIFFS(void)
   // check if configuration file exist and if true read settings structure from it else write to implement it
   if (conf_exist == 1 /*&& system_settings.ota_update != 5*/)
   {
-    Serial.println("system_settings.ota_update = false should read");
+    //Serial.println("system_settings.ota_update = false should read");
     readFSParameters();
   }
   /*else if (conf_exist == 1 && system_settings.ota_update == 5)
@@ -578,4 +453,5 @@ char initSPIFFS(void)
   }*/
 
   deviceConfig(device_conf_exist);
+  return 1;
 }

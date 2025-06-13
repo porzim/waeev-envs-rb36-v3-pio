@@ -8,7 +8,7 @@ hw_timer_t *timer = NULL;
 
 void IRAM_ATTR resetModule ( void ) {
   if ( !watchdog_long_process ) { 
-    ets_printf("reboot\n");
+    printf("reboot\n");
     esp_restart();
   }
 }
@@ -21,9 +21,12 @@ void watchdog_long_process_notify ( bool long_process ) {
 void watchdog_init( void ){
 
   timer = timerBegin(0, 80, true);                  //timer 0, div 80
+  //timer = timerBegin(1000000);
   timerAttachInterrupt(timer, &resetModule, true);  //attach callback
+  //timerAttachInterrupt(timer, &resetModule);
   timerAlarmWrite(timer, wdtTimeout * 1000, false); //set time in us
   timerAlarmEnable(timer);                          //enable interrupt
+  //timerAlarm(timer, (wdtTimeout * 1000), false, 0);
 }
 
 void watchdog_reset( void ){

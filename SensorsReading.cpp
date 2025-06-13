@@ -1,29 +1,50 @@
 #include <Wire.h>
+#ifdef BMP_180
 #include <Adafruit_BMP085.h> // library for use BMP 180 sensor with esp32
+#endif
+#ifdef BH_1750
 #include <BH1750.h>
+#endif
+#ifdef ADXL
 #include <Adafruit_Sensor.h>
 #include <Adafruit_ADXL345_U.h>
+#endif
+#ifdef envs_card
 #include <MQ135.h> // To mesure CO2 in the air
+#endif
+#ifdef MICS
 #include <MICS-VZ-89TE.h>
+#endif
 #include <SPI.h>
 #include "main.h"
+#ifdef battery_pin
 #include <esp_adc_cal.h>
-#include <driver/adc.h>
+//#include <driver/adc.h>
+#include <esp_adc/adc_oneshot.h>
+#endif
 #ifdef BME680
 #include "Adafruit_BME680.h"
 #endif
+#ifdef TSL2561
 #include "tsl2561.h"
-#include <SoftwareSerial.h>
-
+#endif
+// #include <SoftwareSerial.h>
+#ifdef TSL2591
 #include "App_Adafruit_TSL2591.h"
-
+#endif
 #include "SensorsReading.h"
+#ifdef ADXL
 #include "ADXL345.h"
+#endif
 #include "MQTT.h"
 #ifdef bosch_BME680
 #include "bsec.h"
 #include "Arduino.h"
 #include "heltec.h"
+#endif
+#ifdef ONE_WIRE_TEMP_SENSOR
+#include <OneWire.h>
+#include <DallasTemperature.h>
 #endif
 
 #define BME_SCK 13
@@ -32,6 +53,14 @@
 #define BME_CS 10
 #define SEALEVELPRESSURE_HPA (1013.25)
 
+#ifdef bosch_BME680
+const uint8_t bsec_config_iaq[] = {
+#include "config/generic_33v_3s_4d/bsec_iaq.txt"
+//#include "config/generic_18v_3s_4d/bsec_iaq.txt"
+};
+#endif
+
+#ifdef battery_pin
 // Battery Parameters
 #define MAXBATT 4200             // The default Lipo is 4200mv when the battery is fully charged.
 #define MINBATT 3200             // The default Lipo is 3200mv when the battery is empty...this WILL be low on the 3.3v rail specs!!!
@@ -42,10 +71,16 @@
 #define ADC_READ_STABILIZE 5                     // in ms (delay from GPIO control and ADC connections times)
 #define HELTEC_V2_1 0                            // Set this to switch between GPIO13(V2.0) and GPIO37(V2.1) for VBatt ADC.
 #define VBATT_GPIO 13                            // Heltec GPIO to toggle VBatt read connection ... WARNING!!! This also connects VEXT to VCC=3.3v so be careful what is on header.  Also, take care NOT to have ADC read connection in OPEN DRAIN when GPIO goes HIGH
+#endif
 
+#ifdef ADXL
 extern Adafruit_ADXL345_Unified accel;
+#endif
+extern uint8_t deepSleepEnb;
 
+#ifdef BMP_180
 Adafruit_BMP085 bmp; // an Adafruit_BMP085 object to read temperature
+#endif
 bool BMP_flag;
 int temperature;
 extern float bme_temp_offset;
@@ -91,9 +126,6 @@ int readIndex = 0;
 float total_neg = 0;
 float total_pos = 0;
 float total_ions = 0;
-float average_neg = 0;
-float average_pos = 0;
-
 #endif
 
 #ifdef envs_card
@@ -106,9 +138,12 @@ extern struct reading sensors_reading;
 extern int FSP_Pin;
 #endif
 
+
+#ifdef PM
 byte data[32];            // create an array to store the response
 unsigned long sampleTime; // variable to monitor time of each sample start
 int sampleRate = 4000;    // sample rate in mS
+#endif
 
 #ifdef MICS
 MICS_VZ_89TE appMICS_VZ_89TE = MICS_VZ_89TE();
@@ -121,13 +156,23 @@ Adafruit_BME680 bme; // I2C
 #ifdef bosch_BME680
                      // Create an object of the class Bsec
 Bsec iaqSensor;
-String output;
-#ifdef wall_sleep
-// if(device_config.device_type == wall_sleep){
+//String output;
+
 RTC_DATA_ATTR uint8_t sensor_state[BSEC_MAX_STATE_BLOB_SIZE] = {0};
 RTC_DATA_ATTR int64_t sensor_state_time = 0;
-//}
-#endif
+
+bsec_virtual_sensor_t sensorList[] = {
+    BSEC_OUTPUT_RAW_TEMPERATURE,
+    BSEC_OUTPUT_RAW_PRESSURE,
+    BSEC_OUTPUT_RAW_HUMIDITY,
+    BSEC_OUTPUT_RAW_GAS,
+    BSEC_OUTPUT_IAQ,
+    BSEC_OUTPUT_STATIC_IAQ,
+    BSEC_OUTPUT_CO2_EQUIVALENT,
+    BSEC_OUTPUT_BREATH_VOC_EQUIVALENT,
+    BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_TEMPERATURE,
+    BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_HUMIDITY,
+};
 
 #endif
 
@@ -137,6 +182,13 @@ RTC_DATA_ATTR int64_t sensor_state_time = 0;
 // connect Vin to 3.3-5V DC
 // connect GROUND to common ground
 Adafruit_TSL2591 tsl = Adafruit_TSL2591(2591); // pass in a number for the sensor identifier (for your use later)
+#endif
+
+#ifdef ONE_WIRE_TEMP_SENSOR
+const int oneWireBus = ONE_WIRE_DATA;
+OneWire oneWire(oneWireBus);
+DallasTemperature oneWireDs18B20(&oneWire);
+bool oneWireDs18B20NotFound = false;
 #endif
 
 #ifdef bosch_BME680
@@ -149,13 +201,13 @@ bool checkIaqSensorStatus(void)
   {
     if (iaqSensor.status < BSEC_OK)
     {
-      output = "BSEC error code : " + String(iaqSensor.status);
+      //output = "BSEC error code : " + String(iaqSensor.status);
       // DEBUG_PRINTLN(output);
       return false;
     }
     else
     {
-      output = "BSEC warning code : " + String(iaqSensor.status);
+      //output = "BSEC warning code : " + String(iaqSensor.status);
       // DEBUG_PRINTLN(output);
     }
   }
@@ -164,13 +216,13 @@ bool checkIaqSensorStatus(void)
   {
     if (iaqSensor.bme680Status < BME680_OK)
     {
-      output = "Bosch BME680 error code : " + String(iaqSensor.bme680Status);
+      //output = "Bosch BME680 error code : " + String(iaqSensor.bme680Status);
       // DEBUG_PRINTLN(output);
       return false;
     }
     else
     {
-      output = "Bosch BME680 warning code : " + String(iaqSensor.bme680Status);
+      //output = "Bosch BME680 warning code : " + String(iaqSensor.bme680Status);
       // DEBUG_PRINTLN(output);
     }
   }
@@ -236,48 +288,55 @@ void sensors_init(void)
   iaqSensor.begin(BME680_I2C_ADDR_PRIMARY, Wire);
   //}
 #endif
-  output = "\nBSEC library version " + String(iaqSensor.version.major) + "." + String(iaqSensor.version.minor) + "." + String(iaqSensor.version.major_bugfix) + "." + String(iaqSensor.version.minor_bugfix);
-  DEBUG_PRINTLN(output);
-  bsec_virtual_sensor_t sensorList[10] = {
-      BSEC_OUTPUT_RAW_TEMPERATURE,
-      BSEC_OUTPUT_RAW_PRESSURE,
-      BSEC_OUTPUT_RAW_HUMIDITY,
-      BSEC_OUTPUT_RAW_GAS,
-      BSEC_OUTPUT_IAQ,
-      BSEC_OUTPUT_STATIC_IAQ,
-      BSEC_OUTPUT_CO2_EQUIVALENT,
-      BSEC_OUTPUT_BREATH_VOC_EQUIVALENT,
-      BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_TEMPERATURE,
-      BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_HUMIDITY,
-  };
-#ifdef wall_sleep
-  // if(device_config.device_type == "wall_sleep")
-  float XS = 0.0025; // The returned reading is multiplied by this XS to get the battery voltage.
-  uint16_t MUL = 1000;
-  uint16_t MMUL = 100;
 
-  if (sensor_state_time)
+  if (!checkIaqSensorStatus())
   {
-    iaqSensor.setState(sensor_state);
-    if (!checkIaqSensorStatus())
+    Serial.println("BME680: Failed to init");
+    return;
+  }
+  DEBUG_PRINT("\nBSEC library version ");
+  DEBUG_PRINT(iaqSensor.version.major);
+  DEBUG_PRINT(".");
+  DEBUG_PRINT(iaqSensor.version.minor);
+  DEBUG_PRINT(".");
+  DEBUG_PRINT(iaqSensor.version.major_bugfix);
+  DEBUG_PRINT(".");
+  DEBUG_PRINTLN(iaqSensor.version.minor_bugfix);
+
+  iaqSensor.setConfig(bsec_config_iaq);
+  checkIaqSensorStatus();
+  if (!checkIaqSensorStatus())
+  {
+    Serial.println("BME680: Failed to set config");
+  }
+
+  if (deepSleepEnb)
+  {
+    if (sensor_state_time)
     {
-      output = "\r\nFailed to set state!";
-      return;
+      iaqSensor.setState(sensor_state);
+      if (!checkIaqSensorStatus())
+      {
+        Serial.println("BME680: Failed to set states");
+        return;
+      }
+      else
+      {
+        // Serial.println("BME680: Successfully set state from " + String(sensor_state_time));
+      }
     }
     else
     {
-      output = "\r\nSuccessfully set state from %lld", sensor_state_time;
+      Serial.println("BME680: Saved state missing");
     }
   }
-  else
+
+  iaqSensor.updateSubscription(sensorList, sizeof(sensorList) / sizeof(sensorList[0]), BSEC_SAMPLE_RATE_LP);
+  if (!checkIaqSensorStatus())
   {
-    output = "\r\nSaved state missing";
+    Serial.println("BME680: Failed to update subscription");
+    return;
   }
-//}
-#endif
-  DEBUG_PRINTLN(output);
-  iaqSensor.updateSubscription(sensorList, 10, BSEC_SAMPLE_RATE_ULP);
-  checkIaqSensorStatus();
 
 #endif
 
@@ -329,25 +388,28 @@ void sensors_init(void)
 #endif
   sampleTime = millis();
 #endif
-}
 
+#ifdef ONE_WIRE_TEMP_SENSOR
+  if(oneWireDs18B20.begin())    oneWireDs18B20NotFound = false;
+  else                          { oneWireDs18B20NotFound = true; Serial.println("DS18B20 Init Error");}
+#endif
+}
+#ifdef BMP_180
 void read_bmp_temp_sensor()
 {
-#ifdef BMP_180
   if (BMP_flag == true)
   {
     temperature = bmp.readTemperature();
     sensors_reading.temprature = temperature;
   }
-#endif
 }
+#endif
 /*
    Get the ppm of CO2 in the air
 */
 #ifdef envs_card
 void read_co2_by_mq135()
 {
-
   ppm = gasSensor.getPPM();
   DEBUG_PRINT("CO2 Value: ");
   DEBUG_PRINTLN(ppm);
@@ -458,8 +520,7 @@ void read_bosch_BME680_sensor()
 #ifdef bosch_BME680
   if (iaqSensor.run())
   { // If new data is available
-
-    output += ", " + String(iaqSensor.rawTemperature);
+    /**output += ", " + String(iaqSensor.rawTemperature);
     output += ", " + String(iaqSensor.pressure);
     output += ", " + String(iaqSensor.rawHumidity);
     output += ", " + String(iaqSensor.gasResistance);
@@ -470,7 +531,12 @@ void read_bosch_BME680_sensor()
     output += ", " + String(iaqSensor.staticIaq);
     output += ", " + String(iaqSensor.co2Equivalent);
     output += ", " + String(iaqSensor.breathVocEquivalent);
-    DEBUG_PRINTLN(output);
+    DEBUG_PRINTLN(output);*/
+
+    Serial.printf("TR: %.2f, TC: %.2f, HR: %.2f, HC: %.2f, P: %.2f, GS: %.2f, IAQ: %.2f, IAQ-A: %d, S-IAQ: %.2f, CO2Eq: %.2f, VOC: %.2f\n",
+                  iaqSensor.rawTemperature, iaqSensor.temperature, iaqSensor.rawHumidity, iaqSensor.humidity, (iaqSensor.pressure / 1000), (iaqSensor.gasResistance / 1000),
+                  iaqSensor.iaq, iaqSensor.iaqAccuracy, iaqSensor.staticIaq, iaqSensor.co2Equivalent, iaqSensor.breathVocEquivalent);
+
     sensors_reading.bosch_BME_Temprature = iaqSensor.temperature + bme_temp_offset;
     sensors_reading.bosch_BME_Pressure = iaqSensor.pressure;
     sensors_reading.bosch_BME_Humidity = iaqSensor.humidity + bme_humd_offset;
@@ -505,44 +571,6 @@ void read_bosch_BME680_sensor()
 #endif
 }
 
-void bme_fn(void *pvParameters)
-{
-#ifdef bosch_BME680
-  for (;;)
-  {
-    if (iaqSensor.run())
-    { // If new data is available
-      output = "";
-      output += ", " + String(iaqSensor.rawTemperature);
-      output += ", " + String(iaqSensor.pressure);
-      output += ", " + String(iaqSensor.rawHumidity);
-      output += ", " + String(iaqSensor.gasResistance);
-      output += ", " + String(iaqSensor.iaq);
-      output += ", " + String(iaqSensor.iaqAccuracy);
-      output += ", " + String(iaqSensor.temperature);
-      output += ", " + String(iaqSensor.humidity);
-      output += ", " + String(iaqSensor.staticIaq);
-      output += ", " + String(iaqSensor.co2Equivalent);
-      output += ", " + String(iaqSensor.breathVocEquivalent);
-      Serial.println(output);
-      sensors_reading.bosch_BME_Temprature = iaqSensor.temperature;
-      sensors_reading.bosch_BME_Pressure = iaqSensor.pressure;
-      sensors_reading.bosch_BME_Humidity = iaqSensor.humidity;
-      sensors_reading.bosch_BME_Gas = iaqSensor.gasResistance;
-      sensors_reading.bosch_BME_iaq = iaqSensor.iaq;
-      sensors_reading.bosch_BME_iaqAccuracy = iaqSensor.iaqAccuracy;
-      sensors_reading.bosch_BME_staticIaq = iaqSensor.staticIaq;
-      sensors_reading.bosch_BME_co2Equivalent = iaqSensor.co2Equivalent;
-      sensors_reading.bosch_BME_breathVocEquivalent = iaqSensor.breathVocEquivalent;
-    }
-    else
-    {
-      checkIaqSensorStatus();
-    }
-    delay(100);
-  }
-#endif
-}
 /*
    Read Temperature, Pressure, humidity, gas_resistance AND Altitude values from BME680 sensor and display it on serial, then save the value to the readings strucure.
 */
@@ -611,10 +639,11 @@ void read_BME680_sensor()
 /*
    Read Pressure analog value from FSP sensor, display it on the serial and save it in the readings strucure.
 */
+#ifdef FSP
 void read_FSP_sensor()
 {
   int fsp_value = 0;
-#ifdef FSP
+
   DEBUG_PRINT("FSP = ");
   fsp_value = analogRead(FSP_Pin);
   DEBUG_PRINT(fsp_value);
@@ -624,17 +653,17 @@ void read_FSP_sensor()
   //  char s_value[10];
   //  sprintf(s_value, "%d",fsp_value);
   ////  MQTT_Periodic_sensor(sensor_topic, s_value);
-#endif
 }
+#endif
 
 /*
     Displays some basic information on this sensor from the unified
     sensor API sensor_t type (see Adafruit_Sensor for more information)
 */
 /**************************************************************************/
+#ifdef TSL2591
 void displayTSLSensorDetails(void)
 {
-#ifdef TSL2591
   sensor_t sensor;
   tsl.getSensor(&sensor);
   DEBUG_PRINTLN(F("------------------------------------"));
@@ -655,17 +684,16 @@ void displayTSLSensorDetails(void)
   DEBUG_PRINTLN(F(" lux"));
   DEBUG_PRINTLN(F("------------------------------------"));
   DEBUG_PRINTLN(F(""));
-#endif
 }
-
+#endif
 /**************************************************************************/
 /*
     Configures the gain and integration time for the TSL2591
 */
 /**************************************************************************/
+#ifdef TSL2591
 void configureSensor(void)
 {
-#ifdef TSL2591
   // You can change the gain on the fly, to adapt to brighter/dimmer light situations
   // tsl.setGain(TSL2591_GAIN_LOW);    // 1x gain (bright light)
   tsl.setGain(TSL2591_GAIN_MED); // 25x gain
@@ -704,18 +732,18 @@ void configureSensor(void)
   DEBUG_PRINTLN(F(" ms"));
   DEBUG_PRINTLN(F("------------------------------------"));
   DEBUG_PRINTLN(F(""));
-#endif
 }
+#endif
 
 /*
     Show how to read IR and Full Spectrum at once and convert to lux
 */
 /**************************************************************************/
+#ifdef TSL2591
 void advancedRead(void)
 {
   // More advanced data read example. Read 32 bits with top 16 bits IR, bottom 16 bits full spectrum
   // That way you can do whatever math and comparisons you want!
-#ifdef TSL2591
   uint32_t lum = tsl.getFullLuminosity();
   uint16_t ir, full;
   ir = lum >> 16;
@@ -739,16 +767,16 @@ void advancedRead(void)
   //  char s_value[10];
   //  sprintf(s_value, "%.2f",sensors_reading.light);
   ////  MQTT_Periodic_sensor(sensor_topic, s_value);
-#endif
 }
+#endif
 
 /*
     Shows how to perform a basic read on visible, full spectrum or
     infrared light (returns raw 16-bit ADC values)
 */
+#ifdef TSL2591
 void simpleRead(void)
 {
-#ifdef TSL2591
   // Simple data read example. Just read the infrared, fullspecrtrum diode
   // or 'visible' (difference between the two) channels.
   // This can take 100-600 milliseconds! Uncomment whichever of the following you want to read
@@ -761,16 +789,15 @@ void simpleRead(void)
   DEBUG_PRINT(F(" ms ] "));
   DEBUG_PRINT(F("Luminosity: "));
   DEBUG_PRINTLNDEC(x);
-#endif
 }
+#endif
 /*
     Read the mp sensor data and save it to sensors_reading structure
 */
 /**************************************************************************/
+#ifdef PM
 void read_pm_sensor(void)
 {
-
-#ifdef PM
   if (millis() >= (sampleRate + sampleTime))
   {
     // digitalWrite(sleepPin, HIGH); //puts unit active (HIGH), sleep (LOW)
@@ -805,8 +832,8 @@ void read_pm_sensor(void)
     Serial.println();
     // digitalWrite(sleepPin, LOW); //puts unit active (HIGH), sleep (LOW)
   }
-#endif
 }
+#endif
 
 #ifdef PM
 //___________________________sub routine to read value from module_________________
@@ -991,15 +1018,8 @@ void read_ionizer_analog()
 #ifdef wim_bdq_w24_rb12_test
 
 void read_ionizer_analog()
-{
-  // DEBUG_PRINTLN("---------- Line 740 Sensors Reading - Read Ionizer analog --------------------------- ");
-  // Serial.println(digitalRead(onDemandPin));
-
-  // subtract the last reading:
-  // total_neg = total_neg - readings_neg[readIndex];
-  // read the sensor:
-
-  for (readIndex = 0; readIndex < 15; readIndex++)
+{ 
+  for (readIndex = 0; readIndex < numReadings; readIndex++)
   {
     readings_neg_raw = (analogRead(ion_neg));
     readings_pos_raw = (analogRead(ion_pos));
@@ -1018,20 +1038,7 @@ void read_ionizer_analog()
 
     readings_neg[readIndex] = readings_neg_pc;
     readings_pos[readIndex] = readings_pos_pc;
-    /*^^DEBUG_PRINT(F("Read negative raw:   "));
-    DEBUG_PRINTLN(readings_neg_raw);
-    DEBUG_PRINT(F("Read positive raw:   "));
-    DEBUG_PRINTLN(readings_pos_raw);
-    DEBUG_PRINT(F("Read Total Ions raw:   "));
-    DEBUG_PRINTLN(readings_neg_raw + readings_pos_raw);
-    // DEBUG_PRINT  (F("negativi/4095:   ")); DEBUG_PRINT(readings_neg_raw);
-    DEBUG_PRINT(F("actual negative %:   "));
-    DEBUG_PRINTLN(readings_neg_pc);
-    DEBUG_PRINT(F("actual positive %:   "));
-    DEBUG_PRINTLN(readings_pos_pc);
-    DEBUG_PRINT(F("actual total %:   "));
-    DEBUG_PRINTLN(readings_total_pc);*/
-    //  add value to total:
+    
     total_neg = total_neg + readings_neg[readIndex];
     total_pos = total_pos + readings_pos[readIndex];
     // check if the sum of positive and negative is above 100%
@@ -1043,14 +1050,8 @@ void read_ionizer_analog()
     {
       total_ions = 100.00;
     }
-    // handle index
-    /*^^DEBUG_PRINT(F("Total negative:   "));
-    DEBUG_PRINTLN(total_neg);
-    DEBUG_PRINT(F("Total positive:   "));
-    DEBUG_PRINTLN(total_pos);
-    DEBUG_PRINT(F("Total ions:   "));
-    DEBUG_PRINTLN(total_ions);*/
-    delay(1000);
+    
+    delay(50);
   }
   // calculate the average:
   sensors_reading.ion_neg_avg = total_neg / readIndex;
@@ -1170,19 +1171,22 @@ void read_ionizer_analog()
 
 #endif
 
+#ifdef battery_pin
 esp_adc_cal_characteristics_t *adc_chars;
 
 // Poll the proper ADC for VBatt on Heltec Lora 32 with GPIO21 toggled
 uint16_t ReadVBatt()
 {
   uint32_t reading = 666;
+  adc_oneshot_unit_handle_t adc1_handle;
 
   digitalWrite(VBATT_GPIO, LOW); // ESP32 Lora v2.1 reads on GPIO37 when GPIO21 is low
   delay(ADC_READ_STABILIZE);     // let GPIO stabilize
 
 #if (defined(HELTEC_V2_1))
   pinMode(ADC1_CHANNEL_4, OPEN_DRAIN); // ADC GPIO37
-  reading = adc1_get_raw(ADC1_CHANNEL_4);
+  //reading = adc1_get_raw(ADC1_CHANNEL_4);
+  adc_oneshot_read(adc1_handle, ADC_CHANNEL_4, (int*)&reading);
   pinMode(ADC1_CHANNEL_4, INPUT); // Disconnect ADC before GPIO goes back high so we protect ADC from direct connect to VBATT (i.e. no divider)
 #else
   pinMode(ADC2_CHANNEL_4, OPEN_DRAIN); // ADC GPIO13
@@ -1269,8 +1273,8 @@ void adcInIt(void)
   #if (defined(HELTEC_V2_1))
       adc_chars = (esp_adc_cal_characteristics_t *)calloc(1, sizeof(esp_adc_cal_characteristics_t));
       esp_adc_cal_value_t val_type = esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_6, ADC_WIDTH_BIT_12, DEFAULT_VREF, adc_chars);
-      adc1_config_width(ADC_WIDTH_BIT_12);
-      adc1_config_channel_atten(ADC1_CHANNEL_4, ADC_ATTEN_DB_6);
+      //adc1_config_width(ADC_WIDTH_BIT_12);
+      //adc1_config_channel_atten(ADC1_CHANNEL_4, ADC_ATTEN_DB_6);
   #else
       // Use this for older V2.0 with VBatt reading wired to GPIO13
       adc_chars = (esp_adc_cal_characteristics_t *)calloc(1, sizeof(esp_adc_cal_characteristics_t));
@@ -1302,12 +1306,15 @@ void adcInIt(void)
   digitalWrite(VBATT_GPIO, LOW); // ESP32 Lora v2.1 reads on GPIO37 when GPIO21 is low
   delay(ADC_READ_STABILIZE);     // let GPIO stabilize
 }
+#endif
 
-double readBatPercentage(void)
-{
-  uint16_t voltage = Sample();
-  double perc = drawBattery(voltage);
-  delay(ADC_READ_STABILIZE);
-
-  return perc;
-}
+#ifdef ONE_WIRE_TEMP_SENSOR
+  void readOneWireTempSensor(void)
+  {
+    if(!oneWireDs18B20NotFound)
+    {
+      oneWireDs18B20.requestTemperatures(); 
+      sensors_reading.oneWireTemperature = oneWireDs18B20.getTempCByIndex(0);
+    }
+  }
+#endif

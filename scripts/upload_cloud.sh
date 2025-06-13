@@ -1,1 +1,0 @@
-arduino-cli upload --fqbn esp32:esp32:esp32doit-devkit-v1 --port /dev/ttyUSB0 -i ./esp32_air_sanitizer.ino.esp32.esp32.esp32doit-devkit-v1.bin

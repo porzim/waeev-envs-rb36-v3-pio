@@ -57,6 +57,9 @@ struct reading
   float ion_neg_thr; // negative ions alarm threshold
   float ion_pos_thr; // positive ions alarm theshold
   float batt_level;  // battery level
+  #ifdef ONE_WIRE_TEMP_SENSOR
+  float oneWireTemperature;
+  #endif
 };
 
 void sensors_init(void);
@@ -68,14 +71,16 @@ void read_sound_sensor(void);
 void read_MICS_sensor(void);
 void read_BME680_sensor(void);
 void read_bosch_BME680_sensor();
-void bme_fn(void *pvParameters);
+
 void read_FSP_sensor(void);
 void displayTSLSensorDetails(void);
 void configureSensor(void);
 void advancedRead(void);
 void simpleRead(void);
 void read_bmp_temp_sensor(void);
+#ifdef PM
 unsigned int getCS(byte len);
+#endif
 bool GetSerialData(void);
 void read_pm_sensor(void);
 bool checkIaqSensorStatus(void);
@@ -85,4 +90,7 @@ void read_ionizer_analog(void);
 void read_battery_level(void);
 void adcInIt(void);
 double readBatPercentage(void);
+#endif
+#ifdef ONE_WIRE_TEMP_SENSOR
+void readOneWireTempSensor(void);
 #endif

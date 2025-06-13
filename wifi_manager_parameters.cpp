@@ -1,6 +1,6 @@
 /****************************************************************************************
- * FileName   :	wifi_manager_parameters.cpp
- * Author     :	Hadron Solutions S.r.l.s.
+ * FileName   :  wifi_manager_parameters.cpp
+ * Author     : Hadron Solutions S.r.l.s.
  * Created on : Aug 11, 2020
  * Description: the source file to use wifi_manager parameters with SPIFFS
  ****************************************************************************************/
@@ -20,14 +20,17 @@ extern uint8_t send_data;
 #endif
 
 extern uint addr;
+extern struct devices device_config;
 
 /*********************************** global variables ***********************************/
 /* define your default values here, if there are different values in config.json,
  *  they are overwritten */
+#ifdef ahu_board
 char mqtt_server[40] = "";
 char mqtt_port[4];
 char user_name[20] = "";
 char user_password[20] = "";
+#endif
 char baud_rate[6] = "";
 char parity[10] = "";
 char slave_id[2] = "";
@@ -37,9 +40,9 @@ char use_wifi[2] = "";
 bool shouldSaveConfig = false; /* flag for saving data */
 
 #ifdef lora_beelan
-char devEui[30] = "";
-char appEui[30] = "";
-char appKey[40] = "";
+extern uint8_t devEui[30];
+extern uint8_t appEui[30];
+extern uint8_t appKey[40];
 #endif
 
 static int wifi_connect_retry;
@@ -69,9 +72,9 @@ WiFiManagerParameter custom_slave_id("slave_id", "slave ID", slave_id, 2);
 #endif
 
 #ifdef lora_beelan
-WiFiManagerParameter custom_devEui("devEui", "dev Eui", devEui, 30);
-WiFiManagerParameter custom_appEui("appEui", "app Eui", appEui, 30);
-WiFiManagerParameter custom_appKey("appKey", "app Key", appKey, 40);
+WiFiManagerParameter custom_devEui("devEui", "dev Eui", (char*)devEui, 30);
+WiFiManagerParameter custom_appEui("appEui", "app Eui", (char*)appEui, 30);
+WiFiManagerParameter custom_appKey("appKey", "app Key", (char*)appKey, 40);
 #endif
 
 /********************************* function definitions *********************************/
@@ -207,7 +210,6 @@ void WiFiManagerSetup()
   }
   else
   {
-
     // Serial.println("inside  else");
 #ifdef wall_sleep
     if (send_data)
@@ -219,7 +221,6 @@ void WiFiManagerSetup()
       /* reconnect to the WiFi if the connection is lost */
       if (WiFi.status() != WL_CONNECTED)
       {
-
         setup_wifi();
         return;
       }
@@ -239,9 +240,8 @@ void WiFiManagerSetup()
   delay(1000);
 #endif
 
-  /* read updated parameters */
-  EEPROM.begin(512);
-  EEPROM.get(addr, system_settings);
+  // EEPROM.begin(512);
+  // EEPROM.get(addr, system_settings);
 #ifdef ahu_board
   strcpy(system_settings.mqtt_hostname, custom_mqtt_server.getValue());
   system_settings.mqtt_port = (uint16_t)atoi(custom_mqtt_port.getValue());
@@ -258,11 +258,11 @@ void WiFiManagerSetup()
   strcpy((char *)system_settings.appKey, custom_appKey.getValue());
 #endif
 
-  system_settings.write_to_eeprom = 5;
+  // system_settings.write_to_eeprom = 5;
 
 #ifdef modbus_rtu // changed from ahu_board to modbus_rtu for ion meter specs
   // if(device_config.device_type == ahu_board){
-  Serial.println("custom parameters:)");
+  
   system_settings.baud_rate = (uint32_t)atoi(baud_rate);
   system_settings.parity = (uint8_t)atoi(parity);
   system_settings.slave_id = (uint32_t)atoi(custom_slave_id.getValue());
@@ -272,15 +272,13 @@ void WiFiManagerSetup()
 //}
 #endif
 
-  EEPROM.put(addr, system_settings);
+  /*EEPROM.put(addr, system_settings);
   EEPROM.commit();
 
-  /* save the custom parameters to FS */
   if (shouldSaveConfig)
   {
     writeFSParameters();
-    /* end save */
-  }
+  }*/
   if (system_settings.use_wifi)
   {
     Serial.println("local ip");
@@ -298,24 +296,28 @@ void setup_wifi()
   uint8_t MAC_array[6] = {0};
   char hostname[30] = {0};
 
-  WiFi.macAddress(MAC_array);
-  sprintf(hostname, "waeev-ifcmu-3f-%02x%02x", MAC_array[4], MAC_array[5]);
+  //WiFi.macAddress(MAC_array);
+  esp_wifi_get_mac(WIFI_IF_STA, MAC_array);
+  Serial.printf("%02X:%02X:%02X:%02X:%02X:%02X\n", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5]);
+  sprintf(hostname, "%s-%02x%02x", device_config.device_type, MAC_array[4], MAC_array[5]);
   Serial.println("Hostname: " + String(hostname));
-/* We start by connecting to a WiFi network */
-#ifndef wall_sleep
-  Serial.println();
-  Serial.print("Connecting ");
-#endif
+
+  #ifndef wall_sleep
+    Serial.println();
+    Serial.print("Connecting ");
+  #endif
 
 #ifdef waeev_ifcmu_3f
-  WiFi.setAutoConnect(true);
-  WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
-  WiFi.setHostname(hostname);
+  WiFi.setAutoReconnect(true);
+  // WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
+  WiFi.setHostname(hostname);  
   WiFi.begin("hs-krn-gwl", "raspberry"); // fill in "Your WiFi SSID","Your Password"
+  //WiFi.begin("wellnergy", "hadron^2019");
   delay(100);
 #endif
+
 #ifndef waeev_ifcmu_3f
-  WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
+  //WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
   WiFi.setHostname(hostname);
   WiFi.begin();
   //  //WiFi.begin("saleh","SalehAmrMenna 321#Mo");
@@ -352,8 +354,15 @@ void setup_wifi()
 
 #ifndef wall_sleep
   Serial.println("");
-  Serial.println("WiFi connected");
-  Serial.println("IP address: ");
-  Serial.println(WiFi.localIP());
+  if(WiFi.status() != WL_CONNECTED)
+  {
+    Serial.println("WiFi Not Getting Connected");
+  }
+  else
+  {
+    Serial.println("WiFi connected");
+    Serial.print("IP address: ");
+    Serial.println(WiFi.localIP());
+  }
 #endif
 }

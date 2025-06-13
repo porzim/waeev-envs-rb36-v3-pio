@@ -5,11 +5,15 @@
 #include <PubSubClient.h>
 // #include "ModbusIP_ESP8266.h"
 #include "main.h"
-#include <ModbusMaster.h>
+//#include <ModbusMaster.h>
 #include "firmware_update.h"
 #include "SensorsReading.h"
+#ifdef modbus_rtu
+#include "app_modbus_slave.h"
+extern uint8_t becaFwVerType;
+#endif
 
-extern ModbusMaster beca;
+//extern ModbusMaster beca;
 extern const char *topicRoot;
 
 extern bool startup_message;
@@ -35,7 +39,6 @@ uint32_t last_reading_time = 0;
 extern int receved_fan_speed;
 #endif
 
-extern void sendModbusError(uint8_t);
 extern void updateDeepSleepMode(uint8_t);
 extern void updateDeepSleepTime(uint16_t);
 extern void updateMqttBroker(char *);
@@ -48,6 +51,14 @@ extern void updateOtaManual(uint8_t);
 extern void updateOtaUrl(char *);
 extern void updateTempOffset(float);
 extern void updateHumdOffset(int8_t);
+extern void updateUnitLabel(char *);
+#ifdef ONE_WIRE_TEMP_SENSOR
+extern void updateWaterWinterThreshold(float );
+extern void updateWaterSummerThreshold(float );
+#endif
+#ifdef lora_beelan
+extern void sendLoraPacket(uint8_t);
+#endif
 
 extern uint16_t dataSendInterval;
 extern uint8_t mqttLoraToggle;
@@ -59,6 +70,7 @@ extern uint8_t espResetCmd;
 extern uint8_t otaUpdateCmd;
 extern float bme_temp_offset;
 extern int8_t bme_humd_offset;
+extern char uLabel[15];
 
 void startup()
 {
@@ -73,7 +85,7 @@ void startup()
     sprintf(topic, "waeev/%02x%02x%02x%02x%02x%02x/startup",
             MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5]);
 
-    snprintf(json, 120, "{\"fv\":\"" FIRMWARE_VERSION "\",\"type\":\"%s\",\"controllable\":%d}", device_config.device_type, device_config.controllable);
+    snprintf(json, 120, "{\"fv\":\"" FIRMWARE_VERSION "\",\"device type\":\"%s\",\"controllable\":%d}", device_config.device_type, device_config.controllable);
     mqttclient.publish(topic, json, true);
   }
 }
@@ -182,7 +194,7 @@ void MQTT_Periodic_status(void)
     snprintf(ap_mac, 20, "%02X:%02X:%02X:%02X:%02X:%02X", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
     memset(status_json, 0, 500);
     
-    snprintf(status_json, 500, "{\"uptime\":%d,\"AP name\":\"%s\",\"AP MAC\":\"%s\",\"RSSI\":\"%d dbm\",\"Local IP\":\"%s\",\"MQTT Broker\":\"%s:%d\",\"OTA Server\":\"%s\"}", uptime, ssid, ap_mac, WiFi.RSSI(), WiFi.localIP().toString().c_str(), system_settings.mqtt_hostname, system_settings.mqtt_port, otaUrl);
+    snprintf(status_json, 500, "{\"uptime\":%d,\"AP name\":\"%s\",\"AP MAC\":\"%s\",\"RSSI\":\"%d dbm\",\"Local IP\":\"%s\",\"MQTT Broker\":\"%s:%d\",\"OTA Server\":\"%s\",\"Unit Label\":\"%s\"}", uptime, ssid, ap_mac, WiFi.RSSI(), WiFi.localIP().toString().c_str(), system_settings.mqtt_hostname, system_settings.mqtt_port, otaUrl, uLabel);
     
 
     // mqttclient.publish(system_settings.status_topic, status_json);
@@ -209,41 +221,21 @@ void MQTT_Periodic_status(void)
 */
 void MQTT_init()
 {
-
   espClient.setTimeout(60000);
   int hostname_len = strlen(system_settings.mqtt_hostname);
 #ifndef wall_sleep
-  DEBUG_PRINT("hostname len: ");
-  DEBUG_PRINTLNDEC(hostname_len);
+  //DEBUG_PRINT("hostname len: ");
+  //DEBUG_PRINTLNDEC(hostname_len);
 #endif
-Serial.print("Connecting to Mqtt broker: ");
-  Serial.print(String(system_settings.mqtt_hostname));
-  Serial.println(String(system_settings.mqtt_port));
+  Serial.print("Connecting to Mqtt broker: ");
+  Serial.print(system_settings.mqtt_hostname);
+  Serial.print(',');
+  Serial.println(system_settings.mqtt_port);
   mqttclient.setServer(system_settings.mqtt_hostname, system_settings.mqtt_port);
   Serial.print("Broker connected status: ");
   Serial.println(mqttclient.connected());                    
   mqttclient.setCallback(callback);
-}
-
-/**
-   send the parameters required by publishing
-   mqtt messages . called on receiving a binarry from 433 receiver
-   @param t string for the topic.
-   @param b string for the message.
-   @param retain bool for the retain statuse of the sending message.
-*/
-void MQTT_Log(const char *t, const char *b, bool retain)
-{
-  if (mqttclient.connected())
-  {
-    int topic_len = strlen(t);
-    int binary_len = strlen(b);
-
-    if (topic_len && binary_len)
-    {
-      mqttclient.publish(t, b, retain);
-    }
-  }
+  mqttclient.setBufferSize(350);  
 }
 
 /**
@@ -261,29 +253,18 @@ void callback(char *topic, byte *payload, unsigned int length)
 
   // char str[length];
   if (length < MAX_SUBSCRIBE_MESSAGE_LENGTH)
-  {
+  { 
     memset(sub_msg, 0, MAX_SUBSCRIBE_MESSAGE_LENGTH);
     memcpy(sub_msg, payload, length);
     DEBUG_PRINT("Payload: ");
     DEBUG_PRINTLN(sub_msg);
-    String mytopic = (char *)topic;
+    
     uint16_t setValue = atoi((char *)sub_msg);
     char s_topic[50];
     memset(s_topic, 0, 50);
     memcpy(s_topic, topic, strlen(topic));
     Serial.println(s_topic);
-    //    if (!strcmp(s_topic, system_settings.sub_topic))
-    //    {
-    //        // compare the message and set it to enum RelayState object
-    //        if (!strcmp(sub_msg, system_settings.off_message))
-    //        {
-    //          set_relay_off();
-    //        }
-    //        else if (!strcmp(sub_msg, system_settings.on_message))
-    //        {
-    //          set_relay_on();
-    //        }
-    //    }
+    
 #ifdef fan_drive
     if (strstr(s_topic, "control/in"))
     {
@@ -298,198 +279,201 @@ void callback(char *topic, byte *payload, unsigned int length)
     {
       heartbeat();
     }
-    char *beca_topic = "thermostat/";
+    const char *beca_topic = "thermostat/";
     char topicRoot_waeev[60];
     uint8_t MAC_array[6];
     WiFi.macAddress(MAC_array);
     memset(topicRoot_waeev, 0, 60);
-    sprintf(topicRoot_waeev, "waeev/%02x%02x%02x%02x%02x%02x/%s", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5], beca_topic);
-    uint8_t result;
-  uint8_t validCndRcvd = 0;
-    // Update the power register
-    if (mytopic == (String)topicRoot_waeev + "write/power")
-    {
-      result = beca.writeSingleRegister(0, setValue);
+    sprintf(topicRoot_waeev, "waeev/%02x%02x%02x%02x%02x%02x/%swrite/", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5], beca_topic);
+    
+    uint8_t validCmdRcvd = 0;
 
-      if (result == beca.ku8MBSuccess)
-      {
-        Serial.println("Power updated");
-      }
-      else
-      {
-        Serial.print("Power update failed: ");
-        sendModbusError(result);
-      }
-    }
-
-    // Update the fan register
-    if (mytopic == (String)topicRoot_waeev + "write/fan")
-    {
-      result = beca.writeSingleRegister(1, setValue);
-
-      if (result == beca.ku8MBSuccess)
-      {
-        Serial.println("Fan updated");
-      }
-      else
-      {
-        Serial.print("Fan update failed: ");
-        sendModbusError(result);
-      }
-    }
-
-    // Update the mode register
-    if (mytopic == (String)topicRoot_waeev + "write/mode")
-    {
-      result = beca.writeSingleRegister(2, setValue);
-
-      if (result == beca.ku8MBSuccess)
-      {
-        Serial.println("Mode updated");
-      }
-      else
-      {
-        Serial.print("Mode update failed: ");
-        sendModbusError(result);
-      }
-    }
-
-    // Update the lock register
-    if (mytopic == (String)topicRoot_waeev + "write/lock")
-    {
-      result = beca.writeSingleRegister(4, setValue);
-
-      if (result == beca.ku8MBSuccess)
-      {
-        Serial.println("Lock updated");
-      }
-      else
-      {
-        Serial.print("Lock update failed: ");
-        sendModbusError(result);
-      }
-    }
-
-    // Update the target temperature register
-    if (mytopic == (String)topicRoot_waeev + "write/target")
-    {
-      result = beca.writeSingleRegister(3, setValue);
-
-      if (result == beca.ku8MBSuccess)
-      {
-        Serial.println("Target temperature updated:" + String(atoi((char *)payload)));
-      }
-      else
-      {
-        Serial.print("Target temperature update failed: ");
-        sendModbusError(result);
-      }
-    }
-
-    if (mytopic == (String)topicRoot_waeev + "write/sleepen")
-    {
-      if (setValue == 1)
-      {
-        Serial.println("Sleep Enable");
-        updateDeepSleepMode(1);
-      }
-      else
-      {
-        Serial.println("Sleep Disable");
-        updateDeepSleepMode(0);
-      }
-      MQTT_Periodic_status();
-      espResetCmd = 1;
-    }
-
-    if (mytopic == (String)topicRoot_waeev + "write/sleeptime")
-    {
-      updateDeepSleepTime(setValue);
-      Serial.println("Sleep Time:" + String(setValue));
-    validCndRcvd = 1;
-    }
-
-    if (mytopic == (String)topicRoot_waeev + "write/mqttbroker")
-    {
-      updateMqttBroker(sub_msg);
-      Serial.println("MQTT Broker:" + String(sub_msg));
-    validCndRcvd = 1;
-      reconnect();
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/mqttusername")
-    {
-      updateMqttUsername(sub_msg);
-      Serial.println("MQTT Username:" + String(sub_msg));
-    validCndRcvd = 1;
-      reconnect();
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/mqttpass")
-    {
-      updateMqttPass(sub_msg);
-      Serial.println("MQTT Password:" + String(sub_msg));
-    validCndRcvd = 1;
-      reconnect();
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/mqttport")
-    {
-      updateMqttPort(setValue);
-      Serial.println("MQTT Port:" + String(sub_msg));
-    validCndRcvd = 1;
-      reconnect();
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/reset")
-    {
-      espResetCmd = 1;      
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/ota")
-    {
-      Serial.println("OTA Command received");
-      otaUpdateCmd = 1;
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/datasendinterval")
-    {
-      updateDataSendInt(setValue);
-      Serial.println("Data Send Interval:" + String(setValue));
-    validCndRcvd = 1;   
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/mqtt-lora-toggle")
-    {
-      updateMqttLoraToggle(setValue);
-      Serial.println("MQTT/LORA Toggle:" + String(setValue));
-    validCndRcvd = 1;            
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/otamanual")
-    {
-      updateOtaManual(setValue);
-      Serial.println("OTA Manual:" + String(setValue));
-    validCndRcvd = 1;
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/otaurl")
-    {
-      updateOtaUrl(sub_msg);
-      Serial.println("OTA URL:" + String(sub_msg));
-      validCndRcvd = 1;
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/toffset")
-    {
-      float tmp = atof(sub_msg);
-      updateTempOffset(tmp);
-      Serial.println("Temp Offset:" + String(tmp));
-      validCndRcvd = 1;
-    }
-    if (mytopic == (String)topicRoot_waeev + "write/hoffset")
-    {
-      int8_t tmp = atoi(sub_msg);
-      updateHumdOffset(tmp);
-      Serial.println("Humidity Offset:" + String(tmp));
-      validCndRcvd = 1;
+    // Get the suffix after the root topic for efficient comparison
+    int rootLen = strlen(topicRoot_waeev);
+    if (strlen(topic) > rootLen && strncmp(topic, topicRoot_waeev, rootLen) == 0) {
+        char* suffix = topic + rootLen;
+        
+        if (strcmp(suffix, "power") == 0) {
+            writeBecaData(PARA_POWER, setValue);
+        }
+        else if (strcmp(suffix, "fan") == 0) {
+            writeBecaData(PARA_FAN_SPEED, setValue);
+        }
+        else if (strcmp(suffix, "mode") == 0) {
+            writeBecaData(PARA_MODE, setValue);
+        }
+        else if (strcmp(suffix, "lock") == 0) {
+            writeBecaData(PARA_LOCK, setValue);
+        }
+        else if (strcmp(suffix, "target") == 0) {
+            writeBecaData(PARA_TARGET_TEMP, setValue);
+        }
+        else if (strcmp(suffix, "min") == 0) {
+            writeBecaData(PARA_MIN, setValue);
+        }
+        else if (strcmp(suffix, "hour") == 0) {
+            writeBecaData(PARA_HOUR, setValue);
+        }
+        else if (strcmp(suffix, "week") == 0) {
+            writeBecaData(PARA_WEEK, setValue);
+        }
+        else if (strcmp(suffix, "becatempoffset") == 0) {
+            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_TEMP_OFFSET, setValue);
+        }
+        else if (strcmp(suffix, "controlfan") == 0) {
+            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_FAN_CONTROL, setValue);
+        }
+        else if (strcmp(suffix, "buttonlock") == 0) {
+            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_BUTTON_LOCK, setValue);
+        }
+        else if (strcmp(suffix, "mintempset") == 0) {
+            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_MIN_SET_TEMP, setValue);
+        }
+        else if (strcmp(suffix, "maxtempset") == 0) {
+            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_MAX_SET_TEMP, setValue);
+        }
+        else if (strcmp(suffix, "deadzonetemp") == 0) {
+            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_DEAD_ZONE_TEMP, setValue);
+        }
+        else if (strcmp(suffix, "screenbright") == 0) {
+            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_SCREEN_BRIGHT, setValue);
+        }
+        else if (strcmp(suffix, "sleepen") == 0) {
+            if (setValue == 1) {
+                Serial.println("Sleep Enable");
+                updateDeepSleepMode(1);
+            }
+            else {
+                Serial.println("Sleep Disable");
+                updateDeepSleepMode(0);
+            }
+            validCmdRcvd = 4;
+            espResetCmd = 1;
+        }
+        else if (strcmp(suffix, "sleeptime") == 0) {
+            updateDeepSleepTime(setValue);
+            Serial.print("Sleep Time:");
+            Serial.println(setValue);
+            validCmdRcvd = 5;
+        }
+        else if (strcmp(suffix, "mqttbroker") == 0) {
+            updateMqttBroker(sub_msg);
+            Serial.print("MQTT Broker:");
+            Serial.println(sub_msg);
+            validCmdRcvd = 6;
+            reconnect();
+        }
+        else if (strcmp(suffix, "mqttusername") == 0) {
+            updateMqttUsername(sub_msg);
+            Serial.print("MQTT Username:");
+            Serial.println(sub_msg);
+            validCmdRcvd = 6;
+            reconnect();
+        }
+        else if (strcmp(suffix, "mqttpass") == 0) {
+            updateMqttPass(sub_msg);
+            Serial.print("MQTT Password:");
+            Serial.println(sub_msg);
+            validCmdRcvd = 6;
+            reconnect();
+        }
+        else if (strcmp(suffix, "mqttport") == 0) {
+            updateMqttPort(setValue);
+            Serial.print("MQTT Port:");
+            Serial.println(sub_msg);
+            validCmdRcvd = 6;
+            reconnect();
+        }
+        else if (strcmp(suffix, "reset") == 0) {
+            espResetCmd = 1;      
+        }
+        else if (strcmp(suffix, "ota") == 0) {
+            Serial.println("OTA Command received");
+            otaUpdateCmd = 1;
+        }
+        else if (strcmp(suffix, "datasendinterval") == 0) {
+            updateDataSendInt(setValue);
+            Serial.print("Data Send Interval:");
+            Serial.println(setValue);
+            validCmdRcvd = 5;   
+        }
+        else if (strcmp(suffix, "mqtt-lora-toggle") == 0) {
+            updateMqttLoraToggle(setValue);
+            Serial.print("MQTT/LORA Toggle:");
+            Serial.println(setValue);
+            validCmdRcvd = 5;            
+        }
+        else if (strcmp(suffix, "otamanual") == 0) {
+            updateOtaManual(setValue);
+            Serial.print("OTA Manual:");
+            Serial.println(setValue);
+            validCmdRcvd = 5;
+        }
+        else if (strcmp(suffix, "otaurl") == 0) {
+            updateOtaUrl(sub_msg);
+            Serial.print("OTA URL:");
+            Serial.println(sub_msg);
+            validCmdRcvd = 6;
+        }
+        else if (strcmp(suffix, "toffset") == 0) {
+            float tmp = atof(sub_msg);
+            updateTempOffset(tmp);
+            Serial.print("Temp Offset:");
+            Serial.println(tmp);
+            validCmdRcvd = 2;
+        }
+        else if (strcmp(suffix, "hoffset") == 0) {
+            int8_t tmp = atoi(sub_msg);
+            updateHumdOffset(tmp);
+            Serial.print("Humidity Offset:");
+            Serial.println(tmp);
+            validCmdRcvd = 2;
+        }
+        else if (strcmp(suffix, "ulabel") == 0) {
+            Serial.print("Unit Label:");
+            Serial.println(sub_msg);
+            updateUnitLabel(sub_msg);      
+            validCmdRcvd = 6;
+        }
+        #ifdef ONE_WIRE_TEMP_SENSOR
+        else if (strcmp(suffix, "wwlt") == 0) {
+            float tmp = atof(sub_msg);
+            updateWaterWinterThreshold(tmp);
+            Serial.print("Water Winter Threshold:");
+            Serial.println(tmp);
+            validCmdRcvd = 5;
+        }
+        else if (strcmp(suffix, "wsht") == 0) {
+            float tmp = atof(sub_msg);
+            updateWaterSummerThreshold(tmp);
+            Serial.print("Water Summer Threshold:");
+            Serial.println(tmp);
+            validCmdRcvd = 5;
+        }
+        #endif
     }
   
-    if(validCndRcvd)
+    if(validCmdRcvd)
     {
       MQTT_Periodic_status();
+      #ifdef lora_beelan
+      if (mqttLoraToggle != 2)
+      {
+        if (validCmdRcvd == 2)
+        {
+          sendLoraPacket(2);
+        }
+        else if (validCmdRcvd == 5)
+        {
+          sendLoraPacket(5);
+        }
+        else if (validCmdRcvd == 6)
+        {
+          sendLoraPacket(6);
+        }
+      }
+      #endif
     }
-   
   }
 }
 
@@ -526,20 +510,27 @@ void reconnect()
 #ifndef wall_sleep
     Serial.print("Attempting MQTT connection...");
 #endif
-    Serial.println(String(system_settings.mqtt_hostname) + ":" + String(system_settings.mqtt_port) + "," + String(system_settings.username) + "," + String(system_settings.password));
+    Serial.print(system_settings.mqtt_hostname);
+    Serial.print(":");
+    Serial.print(system_settings.mqtt_port);
+    Serial.print(",");
+    Serial.print(system_settings.username);
+    Serial.print(",");
+    Serial.println(system_settings.password);
 
-    String clientId = "waeev-ifcmu-3f-cs";
-    clientId += String(random(0xffff), HEX);
+    char clientId[32] = {0};
+    snprintf(clientId, sizeof(clientId), "%s%x", device_config.device_type, random(0xffff));
     //     DEBUG_PRINT("system_settings.username: ");
     //     DEBUG_PRINT(system_settings.username);
     //     DEBUG_PRINT("system_settings.password: ");
     //     DEBUG_PRINT(system_settings.password);
-
+    Serial.print("Mqtt Client ID:");
+    Serial.println(clientId);
     // Attempt to connect with username and password
 
     if (strcmp(system_settings.username, "") && strcmp(system_settings.password, ""))
     {
-      if (strlen(system_settings.mqtt_hostname) && strlen(system_settings.mqtt_hostname) < MQTT_HOSTNAME_LENGTH && mqttclient.connect(clientId.c_str(), system_settings.username, system_settings.password,0,0,0,0,0))
+      if (strlen(system_settings.mqtt_hostname) && strlen(system_settings.mqtt_hostname) < MQTT_HOSTNAME_LENGTH && mqttclient.connect(clientId, system_settings.username, system_settings.password,0,0,0,0,0))
       {
         g_mqtt_connection_status = CONNECTED;
       }
@@ -547,7 +538,7 @@ void reconnect()
     else
     { // Attempt to connect -without- username and password
       // DEBUG_PRINTLN("no user name or password");
-    if (mqttclient.connect(clientId.c_str(),NULL,NULL,0,0,0,0,0))                            
+    if (mqttclient.connect(clientId,NULL,NULL,0,0,0,0,0))                            
       //if (strlen(system_settings.mqtt_hostname) && strlen(system_settings.mqtt_hostname) < MQTT_HOSTNAME_LENGTH && mqttclient.connect(clientId.c_str()))
       {
         g_mqtt_connection_status = CONNECTED;
@@ -557,7 +548,7 @@ void reconnect()
     if (g_mqtt_connection_status == CONNECTED)
     {
 #ifndef wall_sleep
-      Serial.println("connected");
+      Serial.println("MQTT Connected");
       char topic[80];
       char *beca_topic = "thermostat/";
       char topicRoot_waeev[60];

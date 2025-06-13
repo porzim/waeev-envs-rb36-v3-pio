@@ -15,7 +15,6 @@ enum mqtt_connection_status {
    Structure for saved settings in the config json file
 */
 struct settings {
-
   /// mqtt parameters
   char mqtt_hostname[MQTT_HOSTNAME_LENGTH];
   uint16_t mqtt_port;
