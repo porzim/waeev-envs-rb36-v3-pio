@@ -681,7 +681,7 @@ void sendBecaDataMqtt(void)
   {
     char topic[80] = {0};
     char value[10] = {0};
-    char becaVerStr[4] = "-";
+    char becaVerStr[5] = "-";
     char msgStr[500];
     memset(msgStr, 0, 500);
     const char *beca_topic = "thermostat";
@@ -690,8 +690,9 @@ void sendBecaDataMqtt(void)
     WiFi.macAddress(MAC_array);
     memset(topicRoot_waeev, 0, 60);
     sprintf(topicRoot_waeev, "waeev/%02x%02x%02x%02x%02x%02x/%s", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5], beca_topic);
-    if(becaFwVerType == BECA_FW_VER_000) strcpy(becaVerStr, "000");
+    if(becaFwVerType == BECA_FW_VER_002) strcpy(becaVerStr, "002");
     else if(becaFwVerType == BECA_FW_VER_006) strcpy(becaVerStr, "006");
+    else if(becaFwVerType == BECA_FW_VER_002U) strcpy(becaVerStr, "002U");
      
     snprintf(msgStr, 500, "{\"power\":%d,\"fan-speed\":\"%d\",\"lock\":\"%d\",\"mode\":\"%d\",\"target\":\"%.1f\",\"ambient\":\"%.1f\",\"valve\":\"%d\",\"weekday\":\"%d\",\"time\":\"%.2d:%.2d\",\"temp-offset\":\"%d\",\"fan-control\":\"%d\",\"button-lcok\":\"%d\",\"min-set-temp\":\"%d\",\"max-set-temp\":\"%d\",\"dead-zone-temp\":\"%d\",\"screen-bright\":\"%d\",\"beca-fw-ver\":\"%s\"}",
     power, fanSpeed, lock, mode, targetTemp, roomTemp, valve, week, hour, minu, becaTempOffset, fanControl, buttonLock, minSetTemp, maxSetTemp, deadZoneTemp, screenBright, becaVerStr);
@@ -1559,7 +1560,8 @@ void setup()
             {
               #ifdef modbus_rtu
               uint8_t res = readBecaData();
-              #endif
+              #endif              
+
               if (mqttLoraToggle == 0 || mqttLoraToggle == 2)
               {
                 // Check MQTT Connection
@@ -1574,10 +1576,7 @@ void setup()
                 Serial.println("Sending Beca Data");
                 if (res == 0)
                 {
-                  sendBecaDataMqtt();
-                  #ifdef ONE_WIRE_TEMP_SENSOR
-                  controlThermostatPower();
-                  #endif
+                  sendBecaDataMqtt();                  
                 }
                 else
                 {
@@ -2144,6 +2143,7 @@ void readSensors(void)
 #endif
 #ifdef ONE_WIRE_TEMP_SENSOR
   readOneWireTempSensor();
+  controlThermostatPower();
 #endif
 }
 
@@ -2154,27 +2154,31 @@ void controlThermostatPower()
   static bool thresholdUpTriggered = 0;
   static bool thresholdDownTriggered = 0;
   static bool thermoPowerOn = 0;
-
+  thermoPowerOn = power;
+  
   if(!oneWireDs18B20NotFound)
   {
     if(mode == BECA_MODE_COOLING)     // Summer
     {
       if(sensors_reading.oneWireTemperature >= waterSummerThreshold)
       {
-        if(!thresholdUpTriggered && !thermoPowerOn)
+        if(!thermoPowerOn)
         {
-          thermoTriggerTicks = millis();
-          thresholdUpTriggered = 1;
-        }
-        else
-        {
-          if(millis() - thermoTriggerTicks >= THERMOSTAT_THRESHOLD_TRIG_WAIT_TIME)
+          if(!thresholdUpTriggered)
           {
-            Serial.println("Summer Threshold Triggered");
-            // Send beca modbus power on command
-            writeBecaData(PARA_POWER, 1);
-            thermoPowerOn = 1;
-            thresholdUpTriggered = 0;
+            thermoTriggerTicks = millis();
+            thresholdUpTriggered = 1;            
+          }
+          else
+          {
+            if(millis() - thermoTriggerTicks >= THERMOSTAT_THRESHOLD_TRIG_WAIT_TIME)
+            {
+              Serial.println("Summer Threshold Triggered");
+              // Send beca modbus power on command
+              writeBecaData(PARA_POWER, 1);
+              thermoPowerOn = 1;
+              thresholdUpTriggered = 0;
+            }
           }
         }
       }
@@ -2187,7 +2191,7 @@ void controlThermostatPower()
           if(!thresholdDownTriggered)
           {
             thermoTriggerTicks = millis();
-            thresholdDownTriggered = 1;
+            thresholdDownTriggered = 1;            
           }
           else
           {
@@ -2205,22 +2209,25 @@ void controlThermostatPower()
     }
     else if(mode == BECA_MODE_HEATING)    // Winter
     {
-      if(sensors_reading.oneWireTemperature <= waterSummerThreshold)
+      if(sensors_reading.oneWireTemperature <= waterWinterThreshold)
       {
-        if(!thresholdDownTriggered && thermoPowerOn)
+        if(thermoPowerOn)
         {
-          thermoTriggerTicks = millis();
-          thresholdDownTriggered = 1;
-        }
-        else
-        {
-          if(millis() - thermoTriggerTicks >= THERMOSTAT_THRESHOLD_TRIG_WAIT_TIME)
+          if(!thresholdDownTriggered)
           {
-            Serial.println("Winter Threshold Triggered");
-            // Send beca modbus power off command
-            writeBecaData(PARA_POWER, 0);
-            thermoPowerOn = 0;
-            thresholdDownTriggered = 0;
+            thermoTriggerTicks = millis();
+            thresholdDownTriggered = 1;
+          }
+          else
+          {
+            if(millis() - thermoTriggerTicks >= THERMOSTAT_THRESHOLD_TRIG_WAIT_TIME)
+            {
+              Serial.println("Winter Threshold Triggered");
+              // Send beca modbus power off command
+              writeBecaData(PARA_POWER, 0);
+              thermoPowerOn = 0;
+              thresholdDownTriggered = 0;
+            }
           }
         }
       }

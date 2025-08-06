@@ -8,9 +8,9 @@
 #include <ModbusMaster.h>
 
 // Beca Firmware Version
-#define BECA_FW_VER_000     0
+#define BECA_FW_VER_002     0
 #define BECA_FW_VER_006     1
-#define BECA_FW_VER_002N    2
+#define BECA_FW_VER_002U    2
 
 // Beca Thermostat Mode
 #define BECA_MODE_COOLING   0

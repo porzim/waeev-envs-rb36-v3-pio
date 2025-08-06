@@ -72,6 +72,11 @@ extern float bme_temp_offset;
 extern int8_t bme_humd_offset;
 extern char uLabel[15];
 
+#ifdef ONE_WIRE_TEMP_SENSOR
+extern float waterWinterThreshold;
+extern float waterSummerThreshold;
+#endif
+
 void startup()
 {
   if (mqttclient.connected())
@@ -203,6 +208,8 @@ void MQTT_Periodic_status(void)
   memset(status_json, 0, 500);
 #ifdef battery_op
     snprintf(status_json, 500, "{\"OTA manual\":\"%d\",\"Data Send Int\":\"%d\",\"MqttLora toggle\":\"%d\",\"Sleep Enable\":\"%d\",\"Sleep Time\":\"%d\",\"Battery\":\"%.2f\",\"Temperature Offset\":\"%.1f\",\"Humidity Offset\":\"%d\"}", otaManual, dataSendInterval, mqttLoraToggle, deepSleepEnb, deepSleepTime, battery_voltage, bme_temp_offset, bme_humd_offset);
+#elif defined (ONE_WIRE_TEMP_SENSOR)
+    snprintf(status_json, 500, "{\"OTA manual\":\"%d\",\"Data Send Int\":\"%d\",\"MqttLora toggle\":\"%d\",\"Sleep Enable\":\"%d\",\"Sleep Time\":\"%d\",\"Temperature Offset\":\"%.1f\",\"Humidity Offset\":\"%d\",\"Water Winter Threshold\":\"%.1f\",\"Water Summer Threshold\":\"%.1f\"}", otaManual, dataSendInterval, mqttLoraToggle, deepSleepEnb, deepSleepTime, bme_temp_offset, bme_humd_offset, waterWinterThreshold, waterSummerThreshold);
 #else
     snprintf(status_json, 500, "{\"OTA manual\":\"%d\",\"Data Send Int\":\"%d\",\"MqttLora toggle\":\"%d\",\"Sleep Enable\":\"%d\",\"Sleep Time\":\"%d\",\"Temperature Offset\":\"%.1f\",\"Humidity Offset\":\"%d\"}", otaManual, dataSendInterval, mqttLoraToggle, deepSleepEnb, deepSleepTime, bme_temp_offset, bme_humd_offset);
 #endif
@@ -318,22 +325,22 @@ void callback(char *topic, byte *payload, unsigned int length)
             writeBecaData(PARA_WEEK, setValue);
         }
         else if (strcmp(suffix, "becatempoffset") == 0) {
-            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_TEMP_OFFSET, setValue);
+            if(becaFwVerType == BECA_FW_VER_006 || becaFwVerType == BECA_FW_VER_002U) writeBecaData(PARA_TEMP_OFFSET, setValue);
         }
         else if (strcmp(suffix, "controlfan") == 0) {
-            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_FAN_CONTROL, setValue);
+            if(becaFwVerType == BECA_FW_VER_006 || becaFwVerType == BECA_FW_VER_002U) writeBecaData(PARA_FAN_CONTROL, setValue);
         }
         else if (strcmp(suffix, "buttonlock") == 0) {
-            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_BUTTON_LOCK, setValue);
+            if(becaFwVerType == BECA_FW_VER_006 || becaFwVerType == BECA_FW_VER_002U) writeBecaData(PARA_BUTTON_LOCK, setValue);
         }
         else if (strcmp(suffix, "mintempset") == 0) {
-            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_MIN_SET_TEMP, setValue);
+            if(becaFwVerType == BECA_FW_VER_006 || becaFwVerType == BECA_FW_VER_002U) writeBecaData(PARA_MIN_SET_TEMP, setValue);
         }
         else if (strcmp(suffix, "maxtempset") == 0) {
-            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_MAX_SET_TEMP, setValue);
+            if(becaFwVerType == BECA_FW_VER_006 || becaFwVerType == BECA_FW_VER_002U) writeBecaData(PARA_MAX_SET_TEMP, setValue);
         }
         else if (strcmp(suffix, "deadzonetemp") == 0) {
-            if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_DEAD_ZONE_TEMP, setValue);
+            if(becaFwVerType == BECA_FW_VER_006 || becaFwVerType == BECA_FW_VER_002U) writeBecaData(PARA_DEAD_ZONE_TEMP, setValue);
         }
         else if (strcmp(suffix, "screenbright") == 0) {
             if(becaFwVerType == BECA_FW_VER_006) writeBecaData(PARA_SCREEN_BRIGHT, setValue);

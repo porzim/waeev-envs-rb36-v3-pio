@@ -78,20 +78,25 @@ bool check_fw_update_available()
 
 void get_latest_fw_version_periodic_handler(void)
 /* function that checks if the time is elasped to check and if correct version is available for the specific unit type*/
-{
-  //  Serial.println("Call ota update method");
+{  
   // every CHECK_FOR_UPDATE_TIME_SPAN = 15 min update the update time to current time
   if (!deepSleepEnb)
   {
     if (millis() - update_time > (uint32_t)CHECK_FOR_UPDATE_TIME_SPAN)
     {
       update_time = millis();
-      initClientForFwUpdate();
+      if(initClientForFwUpdate())
+      {
+        firmware_update();
+      }
     }
   }
   else
   {
-    initClientForFwUpdate();
+    if(initClientForFwUpdate())
+    {
+      firmware_update();
+    }
   }
 }
 
@@ -108,7 +113,7 @@ bool initClientForFwUpdate(void)
   memset(url, '\0', sizeof(url));
   strcpy(url, otaUrl);
   // Serial.print("My OTA Url:");
-  // erial.println(otaUrl);
+  // Serial.println(otaUrl);
   // Serial.println(url);
 #ifdef wall_board
   // if(device_config.device_type == wall_board)
@@ -190,6 +195,7 @@ bool initClientForFwUpdate(void)
     // Serial.println("version check...");
 #endif
     String newFWVersion = httpClient.getString();
+    Serial.println(newFWVersion);
 #ifndef wall_sleep
     // Serial.println(newFWVersion);
 #endif
@@ -208,8 +214,11 @@ bool initClientForFwUpdate(void)
 void firmware_update(void)
 /* function that perform the fw update downloading the correct files*/
 {
+  static uint32_t lastTicks = 0;
+
   // WiFiClient client;
   WiFiClientSecure client;
+  client.setInsecure();
   // Reading data over SSL may be slow, use an adequate timeout
   client.setTimeout(12000 / 1000); // timeout argument is defined in seconds for setTimeout
   if (!deepSleepEnb)
@@ -218,9 +227,27 @@ void firmware_update(void)
   }
   DEBUG_PRINTLN("Updating SPIFFS...");
   //      watchdog_long_process_notify(true);
-  char url[80];
+  char url[120];
   memset(url, '\0', sizeof(url));
   strcpy(url, otaUrl);
+
+  httpUpdate.onStart([]() {
+        DEBUG_PRINTLN("OTA started");
+    });
+
+  httpUpdate.onProgress([](int cur, int total) {
+        if(millis() - lastTicks >= 2000)
+        {
+          lastTicks = millis();
+          Serial.printf("OTA Progress: %d%%\n", (cur * 100) / total);
+        }
+        yield(); // Allow other tasks to run
+        if(!deepSleepEnb)   watchdog_long_process_notify(1);
+    });
+
+  httpUpdate.onEnd([]() {
+        DEBUG_PRINTLN("OTA finished");
+    });
 // t_httpUpdate_return ret =
 #ifdef wall_board
   // if(device_config.device_type == wall_board)
@@ -276,13 +303,22 @@ void firmware_update(void)
   t_httpUpdate_return ret = httpUpdate.updateSpiffs(client, url);
 #endif
 #endif
+  if (!deepSleepEnb)
+  {
+    watchdog_long_process_notify(1);
+  }
 
   if (ret != HTTP_UPDATE_OK)
   {
-    DEBUG_PRINTLN("HTTP_UPDATE_FAILED Error ");
-    DEBUG_PRINTDEC(httpUpdate.getLastError());
+    DEBUG_PRINTLN("HTTP_UPDATE_FAILED Error");
+    DEBUG_PRINTLNDEC(httpUpdate.getLastError());
     DEBUG_PRINTLN(httpUpdate.getLastErrorString().c_str());
-    DEBUG_PRINTDEC(ret);
+    DEBUG_PRINTLNDEC(ret);
+  }
+  else
+  {
+    DEBUG_PRINTLN("SPIFFS OTA Done");
+    //return;
   }
   if (1 /*ret == HTTP_UPDATE_OK*/)
   {
@@ -299,13 +335,18 @@ void firmware_update(void)
     EEPROM.put(addr, system_settings);
     EEPROM.put(addr_dt_e, device_config);
     EEPROM.commit();
-    Serial.print("system_settings.ota_update: ");
-    Serial.println(system_settings.ota_update);
-    Serial.print("device_config.ota_update: ");
-    Serial.println(device_config.ota_update);
+    //Serial.print("system_settings.ota_update: ");
+    //Serial.println(system_settings.ota_update);
+    //Serial.print("device_config.ota_update: ");
+    //Serial.println(device_config.ota_update);
 
     memset(url, '\0', sizeof(url));
     strcpy(url, otaUrl);
+
+    if (!deepSleepEnb)
+    {
+      watchdog_long_process_notify(1);
+    }
 
 #ifdef wall_board
     strcat(url, "/wall_sensor.bin");
@@ -364,6 +405,11 @@ void firmware_update(void)
     t_httpUpdate_return ret = httpUpdate.update(client, url);
 #endif
 #endif
+    if (!deepSleepEnb)
+    {
+      watchdog_long_process_notify(1);
+    }
+
     switch (ret)
     {
     case HTTP_UPDATE_FAILED:
@@ -378,7 +424,7 @@ void firmware_update(void)
       break;
 
     case HTTP_UPDATE_OK:
-      DEBUG_PRINTLN("HTTP_UPDATE_OK");
+      DEBUG_PRINTLN("Sketch OTA Done");
       break;
     }
   }
@@ -396,7 +442,7 @@ void firmware_update(void)
     watchdog_long_process_notify(0);
   }
 }
-
+/*
 void fw_update_req_check_periodic_handler(void)
 {
   if (deepSleepEnb == 0)
@@ -409,16 +455,16 @@ void fw_update_req_check_periodic_handler(void)
   }
   if (update_fw == true)
   {
-    update_fw = false;
-    firmware_update();
+    update_fw = false;    
+    firmware_update();    
   }
 }
-
+*/
 void fw_update_periodic_handler()
 {
   /* this function is the one called at each single main loop execution if wif is available*/
 
   get_latest_fw_version_periodic_handler();
 
-  fw_update_req_check_periodic_handler();
+  //fw_update_req_check_periodic_handler();
 }

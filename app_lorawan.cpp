@@ -215,7 +215,11 @@ void sendLoraPacket(uint8_t packetNum)
             #else
             0,0,0,0.0,0,0,0,0,0.0,0,
             #endif
+            #ifdef ONE_WIRE_TEMP_SENSOR
             sensors_reading.oneWireTemperature,
+            #else
+            0,
+            #endif
             packetNum,
             boardType);
     LoRaWAN.send();    
@@ -292,15 +296,19 @@ void sendLoraPacket(uint8_t packetNum)
   }
   else if (packetNum == 5)
   {    
-    char thermostatType[4] = {0};
+    char thermostatType[5] = {0};
     #ifdef modbus_rtu
       if(becaFwVerType == BECA_FW_VER_006)
       {
         strcpy(thermostatType, "006");
       }
+      else if(becaFwVerType == BECA_FW_VER_002U)
+      {
+        strcpy(thermostatType, "002U");
+      }
       else
       {
-        strcpy(thermostatType, "000");
+        strcpy(thermostatType, "002");
       }
     #else
       strcpy(thermostatType, "---");

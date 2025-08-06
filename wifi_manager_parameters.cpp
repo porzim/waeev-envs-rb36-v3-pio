@@ -287,62 +287,68 @@ void WiFiManagerSetup()
 #endif
 }
 
-/**
- * function to start the WiFi connection
- */
 void setup_wifi()
 {
-  delay(10);
-  uint8_t MAC_array[6] = {0};
-  char hostname[30] = {0};
+  const char wifiSsid[] = "hs-krn-gwl";
+  const char wifiPass[] = "raspberry";
+  
+  WiFi.begin(wifiSsid, wifiPass);
 
-  //WiFi.macAddress(MAC_array);
-  esp_wifi_get_mac(WIFI_IF_STA, MAC_array);
-  Serial.printf("%02X:%02X:%02X:%02X:%02X:%02X\n", MAC_array[0], MAC_array[1], MAC_array[2], MAC_array[3], MAC_array[4], MAC_array[5]);
-  sprintf(hostname, "%s-%02x%02x", device_config.device_type, MAC_array[4], MAC_array[5]);
-  Serial.println("Hostname: " + String(hostname));
-
-  #ifndef wall_sleep
-    Serial.println();
-    Serial.print("Connecting ");
-  #endif
-
-#ifdef waeev_ifcmu_3f
-  WiFi.setAutoReconnect(true);
-  // WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
-  WiFi.setHostname(hostname);  
-  WiFi.begin("hs-krn-gwl", "raspberry"); // fill in "Your WiFi SSID","Your Password"
-  //WiFi.begin("wellnergy", "hadron^2019");
-  delay(100);
-#endif
-
-#ifndef waeev_ifcmu_3f
-  //WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
-  WiFi.setHostname(hostname);
-  WiFi.begin();
-  //  //WiFi.begin("saleh","SalehAmrMenna 321#Mo");
-  //  //WiFi.begin("realme 3 Pro", "5cea72d3ffcd");
-  // WiFi.begin("Wellnergy", "hadron^2017");
-#endif
-
-  while (WiFi.status() != WL_CONNECTED)
-  {
-#ifndef wall_sleep
+  int timeout = 0;
+  while (WiFi.status() != WL_CONNECTED && timeout < 20) {
     delay(500);
-    Serial.print(".");
-    if (wifi_connect_retry++ > 3)
+    // Serial.print(".");
+    timeout++;
+  }
+
+  uint8_t mac[6] = {0};
+
+  if (WiFi.status() == WL_CONNECTED)
+  {     
+    WiFi.macAddress(mac);
+    Serial.print("MAC: ");
+    for (int i = 0; i < 6; i++)
     {
-      wifi_connect_retry = 0;
-      break;
+      Serial.printf("%02X", mac[i]);
+      if (i < 5) Serial.print(":");
     }
-#else
+    Serial.println();
+    
+    // Disconnect to prepare for proper hostname setting
+    WiFi.disconnect(true);
     delay(1000);
-    if (wifi_connect_retry++ > 10)
-    {
-      wifi_connect_retry = 0;
-      break;
-    }
-#endif
+  }
+  else
+  {
+    Serial.println("\nWiFi:Initial connection failed");
+  }
+
+  char hostname[32] = {0};
+  sprintf(hostname, "%s-%02X%02X", device_config.device_type, mac[4], mac[5]);
+
+  Serial.print("Hostname: ");
+  Serial.println(hostname);
+
+  WiFi.mode(WIFI_OFF);
+  delay(1000);
+
+  if(!WiFi.setHostname(hostname))
+  {
+    Serial.println("Failed to set hostname");  
+  }
+
+  Serial.print("Connecting with: ");
+  Serial.println(wifiSsid);
+  
+  WiFi.begin(wifiSsid, wifiPass);
+
+  timeout = 0;
+  while (WiFi.status() != WL_CONNECTED && timeout < 20)
+  {
+    delay(500);
+    Serial.print("*");
+    timeout++;
+
     if (!digitalRead(onDemandPin_no))
     {
       delay(500);
@@ -352,17 +358,15 @@ void setup_wifi()
     }
   }
 
-#ifndef wall_sleep
   Serial.println("");
-  if(WiFi.status() != WL_CONNECTED)
-  {
-    Serial.println("WiFi Not Getting Connected");
-  }
-  else
+  if(WiFi.status() == WL_CONNECTED)
   {
     Serial.println("WiFi connected");
     Serial.print("IP address: ");
-    Serial.println(WiFi.localIP());
+    Serial.println(WiFi.localIP());        
   }
-#endif
+  else
+  {
+    Serial.println("WiFi connection failed");
+  }
 }

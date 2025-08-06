@@ -10,7 +10,7 @@ ModbusMaster beca;
 uint8_t power, fanSpeed, mode, lock, minu, hour, week, valve, fanControl, buttonLock, minSetTemp, maxSetTemp, deadZoneTemp, screenBright, becaFwVer;
 float targetTemp, roomTemp;
 int8_t becaTempOffset;
-uint8_t becaFwVerType = BECA_FW_VER_000;
+uint8_t becaFwVerType = BECA_FW_VER_002;
 
 extern struct settings system_settings;
 
@@ -32,7 +32,7 @@ void checkBecaFwVersion()
 {
   uint8_t result = 0;  
 
-  for(uint8_t i = 0; i < 2; i++)
+  /*for(uint8_t i = 0; i < 2; i++)
   {
     result = beca.readHoldingRegisters(18, 1);
     if(result == beca.ku8MBSuccess)
@@ -46,17 +46,39 @@ void checkBecaFwVersion()
     }
     result = 0;
     delay(500);
+  }*/
+
+  becaFwVer = 199;
+  for(uint8_t i = 0; i < 2; i++)
+  {
+    result = beca.readHoldingRegisters(17, 1);    // 40018
+    if(result == beca.ku8MBSuccess)
+    {
+      becaFwVer = beca.getResponseBuffer(0x00);
+      break;
+    }
+    else
+    {
+      Serial.println("Beca FW Ver Error");
+    }
+    result = 0;
+    delay(500);
   }
 
-  if(becaFwVer == 1)
+  if(becaFwVer == 0)
   {
     becaFwVerType = BECA_FW_VER_006;
     Serial.println("Beca FW Version:006");
   }
+  else if(becaFwVer == 101)
+  {
+    becaFwVerType = BECA_FW_VER_002U;
+    Serial.println("Beca FW Version:002U");
+  }
   else
   {
-    becaFwVerType = BECA_FW_VER_000;
-    Serial.println("Beca FW Version:000");
+    becaFwVerType = BECA_FW_VER_002;
+    Serial.println("Beca FW Version:002");
   }
 }
 
@@ -111,6 +133,7 @@ uint8_t readBecaData(void)
   uint8_t result = 0;
 
   if(becaFwVerType == BECA_FW_VER_006)  result = beca.readHoldingRegisters(0, 16);
+  if(becaFwVerType == BECA_FW_VER_002U) result = beca.readHoldingRegisters(0, 16);
   else                                  result = beca.readHoldingRegisters(0, 10);
 
   if (result == beca.ku8MBSuccess)
@@ -132,6 +155,7 @@ uint8_t readBecaData(void)
     Serial.print(targetTemp);
 
     if(becaFwVerType == BECA_FW_VER_006)  roomTemp = ((float)beca.getResponseBuffer(0x0F)) / 10.0f;
+    else if(becaFwVerType == BECA_FW_VER_002U)  roomTemp = ((float)beca.getResponseBuffer(0x0E)) / 10.0f;
     else                                  roomTemp = ((float)beca.getResponseBuffer(0x08)) / 10.0f;
     Serial.print(F(",Ambient:"));
     Serial.print(roomTemp);
@@ -141,6 +165,7 @@ uint8_t readBecaData(void)
     Serial.print(lock);
 
     if(becaFwVerType == BECA_FW_VER_006)  valve = beca.getResponseBuffer(0x10);
+    else if(becaFwVerType == BECA_FW_VER_002U)  valve = beca.getResponseBuffer(0x0F);
     else                                  valve = beca.getResponseBuffer(0x09);
     Serial.print(F(",Valve:"));
     Serial.print(valve);
@@ -156,35 +181,38 @@ uint8_t readBecaData(void)
     Serial.print(':');
     Serial.println(minu);
 
-    if(becaFwVerType == BECA_FW_VER_006)
+    if(becaFwVerType == BECA_FW_VER_006 || becaFwVerType == BECA_FW_VER_002U)
     {
-      becaTempOffset = (int8_t)beca.getResponseBuffer(PARA_TEMP_OFFSET);
+      becaTempOffset = (int8_t)beca.getResponseBuffer(8);      
       Serial.print(F("Temp-Offset:"));
       Serial.print(becaTempOffset);
 
-      fanControl = beca.getResponseBuffer(PARA_FAN_CONTROL);
+      fanControl = beca.getResponseBuffer(9);
       Serial.print(F(",Fan-control:"));
       Serial.print(fanControl);
 
-      buttonLock = beca.getResponseBuffer(PARA_BUTTON_LOCK);
+      buttonLock = beca.getResponseBuffer(10);
       Serial.print(F(",Button-lcok:"));
       Serial.print(buttonLock);
 
-      minSetTemp = beca.getResponseBuffer(PARA_MIN_SET_TEMP);
+      minSetTemp = beca.getResponseBuffer(11);
       Serial.print(F(",Min-set-temp:"));
       Serial.print(minSetTemp);
 
-      maxSetTemp = beca.getResponseBuffer(PARA_MAX_SET_TEMP);
+      maxSetTemp = beca.getResponseBuffer(12);
       Serial.print(F(",Max-set-temp:"));
       Serial.print(maxSetTemp);
 
-      deadZoneTemp = beca.getResponseBuffer(PARA_DEAD_ZONE_TEMP);
+      deadZoneTemp = beca.getResponseBuffer(13);
       Serial.print(F(",Dead-zone-temp:"));
       Serial.print(deadZoneTemp);
 
-      screenBright = beca.getResponseBuffer(PARA_SCREEN_BRIGHT);
-      Serial.print(F(",Screen-bright:"));
-      Serial.print(screenBright);
+      if(becaFwVerType == BECA_FW_VER_006)
+      {
+        screenBright = beca.getResponseBuffer(14);
+        Serial.print(F(",Screen-bright:"));
+        Serial.print(screenBright);
+      }
     }    
   }
   else

@@ -34,8 +34,8 @@ enum RelayState
 // #define wim_ndq_lxx
 // #define wim_bdq_lxx
 // #define wim_bdq_w24_rb12_test
-// #define waeev_ifcmu_3f_cs
-#define waeev_ifcmu_3f
+#define waeev_ifcmu_3f_cs_v3
+// #define waeev_ifcmu_3f
 // #define wim_ion_bds_l8
 // #define wim_ion_bmr_l8
 // #define ahu_board
@@ -83,8 +83,9 @@ enum RelayState
 #define FIRMWARE_VERSION "1.0.00"
 #elif defined(waeev_envs)
 #define FIRMWARE_VERSION "1.0.00"
-#elif defined(waeev_ifcmu_3f_cs)
-#define FIRMWARE_VERSION "1.0.06"
+#elif defined(waeev_ifcmu_3f_cs_v3)
+#define FIRMWARE_VERSION "1.0.08"
+#define HARDWARE_VERSION "v3"
 #elif defined(waeev_ifcmu_3f)
 #define FIRMWARE_VERSION "1.1.00"
 #define HARDWARE_VERSION "v2"
@@ -238,14 +239,14 @@ enum RelayState
 #define modbus_rtu
 #endif
 
-#ifdef waeev_ifcmu_3f_cs // Waeev fancoil management
+#ifdef waeev_ifcmu_3f_cs_v3 // Waeev fancoil management
 #define bosch_BME680
-#define SDApin 2
-#define SCLpin 22
-#define MODBUS_RTU_TX 10 //  for waeev wall 17
-#define MODBUS_RTU_RX 9  // for waeev wall 16
-#define MAX485_RE_NEG 23
-#define MAX485_DE 23
+#define SDApin 34
+#define SCLpin 35
+#define MODBUS_RTU_TX 17 //  for waeev wall 17
+#define MODBUS_RTU_RX 18 // for waeev wall 16
+#define MAX485_RE_NEG 19
+#define MAX485_DE 19
 // #define ADXL
 // #define TSL2591 /not to be used
 // #define TSL2561
@@ -306,7 +307,7 @@ enum RelayState
 // #define battery_pin 32
 #define modbus_rtu
 #define ONE_WIRE_TEMP_SENSOR
-#define THERMOSTAT_THRESHOLD_TRIG_WAIT_TIME   300000    // 5 min
+#define THERMOSTAT_THRESHOLD_TRIG_WAIT_TIME   30000    // 5 min
 #endif
 
 #ifdef wim_nd_lxx // Negative Ion detector
